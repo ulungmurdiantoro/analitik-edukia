@@ -1,0 +1,34 @@
+# CLAUDE.md — analitik-edukia
+
+Gudang analitik + Superset untuk aplikasi CBT/LSP `cbt.sistemedu.com` (repo terpisah, biasanya di folder
+sebelahnya). Panduan pemakaian: `README.md`.
+
+## Batas dengan aplikasi CBT
+
+- Aplikasi CBT hanya menyediakan `php artisan analitik:ekspor` (CSV + `manifest.json`, kolom whitelist tanpa data
+  pribadi). Repo ini **tidak pernah** tersambung ke database aplikasi.
+- Kontrak = `analitik_edukia/kontrak.py` (`VERSI_FORMAT`, `MINHASH_VERSI`, `KOLOM_EKSPOR`). Sisi CBT:
+  `EksporAnalitikService::VERSI_FORMAT`, `MinHash::VERSI`, konstanta `KOLOM` di `tests/Feature/AnalitikEksporTest.php`.
+  Ganti nama/hapus kolom → naikkan versi di kedua repo. Kolom baru → aman.
+- Data pribadi (NIK, email, HP, alamat, tanggal lahir, teks esai, catatan bebas) tidak boleh masuk gudang. Butuh
+  kolom baru dari aplikasi → tambahkan di ekspor CBT, bukan membaca database aplikasi dari sini.
+
+## Struktur
+
+| Berkas | Isi |
+|---|---|
+| `analitik_edukia/muat.py` | baca ekspor, cek manifest & kontrak kolom |
+| `analitik_edukia/statistik.py` | statistik dasar (numpy saja): korelasi, AUC, Poisson-binomial, regresi logistik ridge, Holt |
+| `operasional.py`, `psikometri.py`, `integritas.py`, `asesor.py`, `prediksi.py` | modul mart; masing-masing `jalankan(eks)` |
+| `analitik_edukia/gudang.py` | tulis mart (diganti) & `snap_*` (per tanggal) ke CSV / SQLite / Postgres |
+| `analitik_edukia/superset.py` | spesifikasi 5 dashboard + bootstrap REST API (idempoten) + pemeriksaan query tiap chart |
+| `docker-compose.yml`, `superset/`, `postgres/init.sh` | Postgres (user `gudang_tulis` & `gudang_baca` baca-saja), Redis, Superset 6.1 |
+
+## Konvensi
+
+- Analisis hanya numpy + pandas (tanpa scipy/sklearn); SQLAlchemy/psycopg2 hanya untuk gudang Postgres.
+- Mart kosong tetap punya kolom lengkap (konstanta `KOLOM_*` di modul) supaya dashboard & gudang tidak rusak.
+- Kolom yang dipakai dashboard harus ada di mart (`KolomDashboardTest`). Nama chart unik (dicari lewat nama).
+- Env port host = `SUPERSET_HOST_PORT` / `GUDANG_HOST_PORT` — **bukan** `SUPERSET_PORT` (dibaca image Superset sebagai
+  port di dalam kontainer). Setiap kontainer hanya menerima rahasia yang dipakainya (tanpa `env_file`).
+- Jangan cetak isi `.env` (kata sandi). Test: `python -m unittest discover -s tests -t .`

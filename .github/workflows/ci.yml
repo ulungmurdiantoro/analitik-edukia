@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Test pengolah cukup numpy + pandas (gudang SQLite lewat stdlib)
+      - name: Install dependencies
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3"
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Validate docker compose
+        run: |
+          python -m analitik_edukia siapkan-env
+          sed -i 's#^ANALITIK_EKSPOR_HOST=.*#ANALITIK_EKSPOR_HOST=/tmp/ekspor#' .env
+          docker compose config --quiet

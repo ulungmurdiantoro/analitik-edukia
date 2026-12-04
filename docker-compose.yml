@@ -1,0 +1,111 @@
+# Gudang analitik + Superset untuk CBT Edukia. Panduan lengkap: README.md
+#
+#   python -m analitik_edukia siapkan-env        # sekali: buat .env berisi kata sandi acak
+#   docker compose up -d                          # gudang-db, redis, superset (+ superset-init sekali jalan)
+#   docker compose run --rm olah                  # olah ekspor → gudang (jadwalkan harian lewat cron)
+#   docker compose run --rm olah superset         # buat/perbarui dataset, chart & dashboard
+#
+# Semua port hanya di 127.0.0.1 — buka ke jaringan lewat reverse proxy HTTPS + VPN/IP whitelist, bukan langsung.
+# Setiap kontainer hanya menerima rahasia yang dipakainya (bukan seluruh .env): Superset tidak memegang kata sandi
+# superuser Postgres maupun user tulis gudang.
+
+name: analitik-edukia
+
+x-superset-env: &superset-env
+  SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+  SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?jalankan python -m analitik_edukia siapkan-env}
+  SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?}
+  SUPERSET_HTTPS: ${SUPERSET_HTTPS:-0}
+  SUPERSET_PORT: "8088"            # port di dalam kontainer (dibaca run-server.sh image Superset); port host = SUPERSET_HOST_PORT
+
+x-superset: &superset
+  build:
+    context: ./superset
+    args:
+      SUPERSET_VERSION: ${SUPERSET_VERSION:-6.1.0}
+  image: analitik-edukia/superset:${SUPERSET_VERSION:-6.1.0}
+  environment: *superset-env
+  volumes:
+    - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+
+services:
+  gudang-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?jalankan python -m analitik_edukia siapkan-env}
+      # Dipakai postgres/init.sh saat volume pertama kali dibuat.
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?}
+      GUDANG_TULIS_PASSWORD: ${GUDANG_TULIS_PASSWORD:?}
+      GUDANG_BACA_PASSWORD: ${GUDANG_BACA_PASSWORD:?}
+    volumes:
+      - gudang-data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    ports:
+      - "127.0.0.1:${GUDANG_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  superset-init:
+    <<: *superset
+    environment:
+      <<: *superset-env
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@localhost}
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        superset db upgrade &&
+        (superset fab create-admin --username "$$SUPERSET_ADMIN_USERNAME" --password "$$SUPERSET_ADMIN_PASSWORD"
+        --firstname Admin --lastname Analitik --email "$$SUPERSET_ADMIN_EMAIL" || true) &&
+        superset init
+    depends_on:
+      gudang-db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: "no"
+
+  superset:
+    <<: *superset
+    ports:
+      - "127.0.0.1:${SUPERSET_HOST_PORT:-8088}:8088"
+    depends_on:
+      gudang-db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      superset-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  # Pengolah (tidak ikut `up`): docker compose run --rm olah [jalankan|superset]
+  olah:
+    build: .
+    image: analitik-edukia/olah
+    profiles: ["olah"]
+    # Harus bisa membaca folder ekspor: di server Laravel yang sama pakai grup web server, mis. OLAH_USER=10001:33 (www-data).
+    user: "${OLAH_USER:-10001:10001}"
+    environment:
+      ANALITIK_EKSPOR: /data/ekspor
+      GUDANG_URL: postgresql+psycopg2://gudang_tulis:${GUDANG_TULIS_PASSWORD:?}@gudang-db:5432/gudang
+      GUDANG_SUPERSET_URI: postgresql+psycopg2://gudang_baca:${GUDANG_BACA_PASSWORD:?}@gudang-db:5432/gudang
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?}
+    volumes:
+      # Folder hasil `php artisan analitik:ekspor` di aplikasi CBT (path lengkap). Server berbeda → salin (rsync/scp) dulu.
+      - ${ANALITIK_EKSPOR_HOST:?isi ANALITIK_EKSPOR_HOST di .env dengan path folder ekspor CBT}:/data/ekspor:ro
+    depends_on:
+      gudang-db: { condition: service_healthy }
+
+volumes:
+  gudang-data:
