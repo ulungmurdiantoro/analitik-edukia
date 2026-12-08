@@ -23,10 +23,14 @@ sebelahnya). Panduan pemakaian: `README.md`.
 | `analitik_edukia/gudang.py` | tulis mart (diganti) & `snap_*` (per tanggal) ke CSV / SQLite / Postgres |
 | `analitik_edukia/superset.py` | spesifikasi 6 dashboard (+ filter native `FILTER_NATIVE`) + bootstrap REST API (idempoten) + pemeriksaan query tiap chart |
 | `docker-compose.yml`, `superset/`, `postgres/init.sh` | Postgres (user `gudang_tulis` & `gudang_baca` baca-saja), Redis, Superset 6.1 |
-| `docs/deploy-debian-13.md`, `deploy/` | panduan deploy produksi (analitik-edukia.sistemedu.com) + konfigurasi nginx & timer systemd |
+| `docs/deploy-debian-13.md`, `deploy/` | panduan deploy produksi (analitik-edukia.sistemedu.com) + konfigurasi nginx & timer systemd; `deploy/deploy.sh pasang\|perbarui\|https\|status` menjalankan langkah panduan itu (idempoten) |
 
 ## Konvensi
 
+- **Repo ini publik** (github.com/ulungmurdiantoro/analitik-edukia). Jangan komit `.env`, hasil ekspor, data peserta,
+  atau nama/kontak orang. Data di test dan dokumen harus rekaan.
+- Ubah langkah deploy di `docs/deploy-debian-13.md` → samakan `deploy/deploy.sh` (dan sebaliknya). Skrip tidak boleh
+  mencetak isi `.env` atau menimpa `.env`, situs web, atau sertifikat yang sudah ada.
 - Analisis hanya numpy + pandas (tanpa scipy/sklearn); SQLAlchemy/psycopg2 hanya untuk gudang Postgres.
 - Mart kosong tetap punya kolom lengkap (konstanta `KOLOM_*` di modul) supaya dashboard & gudang tidak rusak.
 - Kolom yang dipakai dashboard harus ada di mart (`KolomDashboardTest`). Nama chart unik (dicari lewat nama).

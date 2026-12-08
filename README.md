@@ -100,8 +100,14 @@ di **dalam** kontainer.
   `docker compose run --rm --no-deps --entrypoint sh superset-init -c 'superset fab reset-password --username "$SUPERSET_ADMIN_USERNAME" --password "$SUPERSET_ADMIN_PASSWORD"'`
 
 **Deploy ke server** (Debian 13, nginx + HTTPS di `analitik-edukia.sistemedu.com`, timer harian systemd):
-[docs/deploy-debian-13.md](docs/deploy-debian-13.md), dengan berkas siap pakai di `deploy/`. Di belakang reverse proxy
-HTTPS, setel `SUPERSET_HTTPS=1`.
+
+```bash
+sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
+sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang      # berikutnya: … deploy.sh perbarui
+```
+
+Penjelasan langkahnya ada di [docs/deploy-debian-13.md](docs/deploy-debian-13.md), dan berkas konfigurasinya di
+`deploy/`. Di belakang reverse proxy HTTPS, `SUPERSET_HTTPS=1` (skrip menyetelnya).
 
 Jadwal harian (cron di host), mis. setelah ekspor Laravel pukul 02:00:
 

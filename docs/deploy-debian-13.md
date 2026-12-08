@@ -11,8 +11,9 @@ Browser ──HTTPS──▶ nginx :443 (Let's Encrypt) ──▶ 127.0.0.1:8088
 Timer 02:00 WIB ─▶ php artisan analitik:ekspor ─▶ folder ekspor ─▶ olah ──┘   (port hanya 127.0.0.1)
 ```
 
-Semua perintah di bawah dijalankan di server lewat SSH sebagai user ber-`sudo`. Jalankan per blok, lalu baca
-keluarannya sebelum lanjut.
+Semua perintah di bawah dijalankan di server lewat SSH sebagai user ber-`sudo`. Kerjakan persiapan (bagian 0), lalu
+pakai **skrip deploy** (bagian berikutnya). Langkah 1–8 menjelaskan isi skrip itu satu per satu, untuk dikerjakan
+manual atau bila skrip berhenti di tengah jalan.
 
 ## 0. Persiapan
 
@@ -32,6 +33,49 @@ keluarannya sebelum lanjut.
    ```bash
    sudo ss -ltnp | grep -E ':(8088|5433)\b' || echo "port bebas"
    ```
+
+## Cara cepat: skrip `deploy/deploy.sh`
+
+Repo [github.com/ulungmurdiantoro/analitik-edukia](https://github.com/ulungmurdiantoro/analitik-edukia) publik, jadi
+server cukup meng-klon lewat HTTPS (tanpa deploy key). Isinya hanya kode; `.env` dan data tidak pernah dikomit.
+
+```bash
+sudo apt update && sudo apt install -y git
+sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
+sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang --email ALAMAT-EMAIL-ANDA
+```
+
+`pasang` mengerjakan langkah 1–8 berurutan dan aman diulang:
+
+1. Memasang Docker dari repo resmi bila belum ada.
+2. Membuat `.env` dengan kata sandi acak, `SUPERSET_HTTPS=1` dan `OLAH_USER=10001:33`. Port yang sudah terpakai
+   diganti otomatis, mis. 8088 → 8089.
+3. Membangun image dan menjalankan Superset, lalu menunggu sampai sehat.
+4. Menjalankan ekspor CBT sebagai `www-data`, lalu `olah` dan `olah superset` (6 dashboard).
+5. Memasang timer systemd 02:00 WIB.
+6. Memasang situs nginx, atau Apache bila web server yang berjalan Apache, lalu sertifikat Let's Encrypt.
+
+`certbot` menanyakan persetujuan syarat layanan Let's Encrypt: jawab sendiri di terminal. Tanpa `--email`, certbot juga
+menanyakan alamat email. `.env` yang sudah ada, situs web yang sudah ada (termasuk blok HTTPS dari certbot) dan
+sertifikat yang masih berlaku tidak ditimpa.
+
+| Perintah | Kegunaan |
+|---|---|
+| `sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang` | pemasangan pertama; ulangi bila ada langkah yang gagal |
+| `sudo bash /srv/analitik-edukia/deploy/deploy.sh perbarui` | setelah push commit baru: `git pull`, build, ekspor, `olah`, `olah superset`, perbarui unit systemd |
+| `sudo bash /srv/analitik-edukia/deploy/deploy.sh https` | hanya web server + sertifikat, mis. setelah DNS baru aktif |
+| `sudo bash /srv/analitik-edukia/deploy/deploy.sh status` | kontainer, kesehatan Superset, jadwal & log proses harian terakhir |
+
+Opsi lainnya:
+
+- `--domain NAMA` mengganti domain.
+- `--cbt FOLDER` dipakai bila aplikasi CBT tidak di `/var/www/cbt.sistemedu.com`.
+- `--tanpa-https` melewati web server dan sertifikat.
+
+Bila aplikasi CBT tidak ada di server ini, ekspor dan timer dilewati; lanjutkan dengan [bagian 10](#10-bila-server-analitik-terpisah-dari-server-cbt).
+Skrip tidak mencetak isi `.env`. Kata sandi admin Superset dilihat dengan
+`sudo grep ^SUPERSET_ADMIN_PASSWORD= /srv/analitik-edukia/.env`. Setelah selesai, lanjutkan ke
+[bagian 7](#7-login-dan-hak-akses) untuk membuat akun.
 
 ## 1. Pasang Docker Engine
 
@@ -61,8 +105,14 @@ setara root.
 
 ## 2. Ambil kode
 
-**Cara A — git (disarankan, pembaruan cukup `git pull`).** Buat repo **private** di GitHub lalu push dari laptop.
-Di server, buat *deploy key* baca-saja:
+**Cara A — git (disarankan, pembaruan cukup `git pull`).** Repo-nya publik, jadi tidak perlu kunci SSH:
+
+```bash
+sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
+sudo chown -R "$USER": /srv/analitik-edukia     # supaya langkah 3–9 bisa diketik tanpa sudo untuk berkas
+```
+
+Bila repo kelak dijadikan private, pakai *deploy key* baca-saja:
 
 ```bash
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/analitik_edukia_deploy -C "deploy analitik-edukia"
@@ -74,7 +124,7 @@ Host github-analitik
   IdentityFile ~/.ssh/analitik_edukia_deploy
 EOF
 sudo mkdir -p /srv/analitik-edukia && sudo chown "$USER": /srv/analitik-edukia
-git clone github-analitik:AKUN-GITHUB/analitik-edukia.git /srv/analitik-edukia
+git clone github-analitik:ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
 ```
 
 **Cara B — tanpa GitHub.** Di laptop (folder repo): `git archive -o analitik-edukia.tar.gz HEAD`, salin ke server
@@ -212,7 +262,13 @@ systemctl list-timers analitik-edukia-olah.timer          # NEXT = besok 02:00 W
 
 ## 9. Memperbarui
 
-Di laptop: commit lalu push. Di server:
+Di laptop: commit lalu push. Di server cukup:
+
+```bash
+sudo bash /srv/analitik-edukia/deploy/deploy.sh perbarui
+```
+
+Bila skrip deploy ikut berubah di commit itu, versi barunya langsung dipakai. Manualnya:
 
 ```bash
 cd /srv/analitik-edukia
