@@ -19,9 +19,9 @@ sebelahnya). Panduan pemakaian: `README.md`.
 |---|---|
 | `analitik_edukia/muat.py` | baca ekspor, cek manifest & kontrak kolom |
 | `analitik_edukia/statistik.py` | statistik dasar (numpy saja): korelasi, AUC, Poisson-binomial, regresi logistik ridge, Holt |
-| `operasional.py`, `psikometri.py`, `integritas.py`, `asesor.py`, `prediksi.py` | modul mart; masing-masing `jalankan(eks)` |
+| `operasional.py`, `psikometri.py`, `integritas.py`, `asesor.py`, `prediksi.py`, `durasi.py` | modul mart; masing-masing `jalankan(eks)` |
 | `analitik_edukia/gudang.py` | tulis mart (diganti) & `snap_*` (per tanggal) ke CSV / SQLite / Postgres |
-| `analitik_edukia/superset.py` | spesifikasi 5 dashboard + bootstrap REST API (idempoten) + pemeriksaan query tiap chart |
+| `analitik_edukia/superset.py` | spesifikasi 6 dashboard (+ filter native `FILTER_NATIVE`) + bootstrap REST API (idempoten) + pemeriksaan query tiap chart |
 | `docker-compose.yml`, `superset/`, `postgres/init.sh` | Postgres (user `gudang_tulis` & `gudang_baca` baca-saja), Redis, Superset 6.1 |
 
 ## Konvensi
@@ -29,6 +29,8 @@ sebelahnya). Panduan pemakaian: `README.md`.
 - Analisis hanya numpy + pandas (tanpa scipy/sklearn); SQLAlchemy/psycopg2 hanya untuk gudang Postgres.
 - Mart kosong tetap punya kolom lengkap (konstanta `KOLOM_*` di modul) supaya dashboard & gudang tidak rusak.
 - Kolom yang dipakai dashboard harus ada di mart (`KolomDashboardTest`). Nama chart unik (dicari lewat nama).
+- Filter native berlaku ke semua chart dashboard lewat **nama kolom**: kolom filter harus ada di setiap tabel yang
+  dipakai dashboard itu. Metrik yang harus ikut filter (median, P90, persen) dihitung di SQL chart, bukan di mart.
 - Env port host = `SUPERSET_HOST_PORT` / `GUDANG_HOST_PORT` — **bukan** `SUPERSET_PORT` (dibaca image Superset sebagai
   port di dalam kontainer). Setiap kontainer hanya menerima rahasia yang dipakainya (tanpa `env_file`).
 - Jangan cetak isi `.env` (kata sandi). Test: `python -m unittest discover -s tests -t .`

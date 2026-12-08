@@ -102,13 +102,36 @@ class SupersetTest(unittest.TestCase):
             self.assertEqual(form["datasource"], f"{c['datasource_id']}__table")
             self.assertEqual(form["viz_type"], c["viz_type"])
 
-        # Setiap chart diperiksa lewat /chart/data pada setiap run; filter chart masuk ke WHERE.
-        self.assertEqual(len(k.query), 2 * n_chart)
+        # Setiap chart diperiksa lewat /chart/data pada setiap run (chart di dashboard berfilter native: sekali lagi dengan
+        # kolom filternya); filter chart masuk ke WHERE.
+        n_berfilter = sum(1 for _, slug, b in superset.DASHBOARD if slug in superset.FILTER_NATIVE
+                          for isi in b for i in isi if i[0] == "chart")
+        self.assertGreater(n_berfilter, 0)
+        self.assertEqual(len(k.query), 2 * (n_chart + n_berfilter))
         for konteks in k.query:
             q = konteks["queries"][0]
             self.assertTrue(q.get("columns") or q.get("metrics"))
             for f in konteks["form_data"]["adhoc_filters"]:
                 self.assertIn(f"({f['sqlExpression']})", q["extras"]["where"])
+            if konteks["form_data"].get("query_mode") == "aggregate":
+                self.assertEqual(q["columns"], konteks["form_data"]["groupby"])
+                self.assertEqual(q["metrics"], konteks["form_data"]["metrics"])
+
+    def test_filter_native_merujuk_dataset_dan_chart_dashboardnya(self):
+        k = KlienTiruan("http://superset")
+        self.jalankan(k)
+        dataset = {o["table_name"]: i for i, o in k.objek["dataset"].items()}
+        for dash in k.objek["dashboard"].values():
+            filter_ = json.loads(dash["json_metadata"])["native_filter_configuration"]
+            spek = superset.FILTER_NATIVE.get(dash["slug"], [])
+            self.assertEqual([f["name"] for f in filter_], [s[0] for s in spek])
+            pos = json.loads(dash["position_json"])
+            chart = sorted(v["meta"]["chartId"] for v in pos.values() if isinstance(v, dict) and v.get("type") == "CHART")
+            ids = {f["id"] for f in filter_}
+            for f, (_, tabel_, kolom, _) in zip(filter_, spek):
+                self.assertEqual(f["targets"], [{"datasetId": dataset[tabel_], "column": {"name": kolom}}])
+                self.assertEqual(sorted(f["chartsInScope"]), chart)
+                self.assertTrue(set(f["cascadeParentIds"]) <= ids)
 
     def test_galat_query_menggagalkan_siapkan(self):
         k = KlienTiruan("http://superset")

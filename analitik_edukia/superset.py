@@ -1,4 +1,4 @@
-"""Siapkan Superset lewat REST API: koneksi gudang, dataset, chart, dan 5 dashboard. Idempoten — objek dicari lewat
+"""Siapkan Superset lewat REST API: koneksi gudang, dataset, chart, dan 6 dashboard. Idempoten — objek dicari lewat
 nama lalu diperbarui, jadi aman dijalankan ulang setelah mart berubah. Hanya pustaka standar Python.
 
 Dashboard:
@@ -7,6 +7,7 @@ Dashboard:
   3. Integritas Ujian           — kemiripan jawaban PG/esai, esai mirip kunci, pola waktu
   4. Penilaian Asesor           — efek keras/lunak, beban per bulan
   5. Prediksi & Resertifikasi   — sertifikat akan habis, ramalan permohonan, validitas FR.APL.03, model risiko
+  6. Validasi Durasi Ujian      — formulir "Rekaman Validasi Durasi Ujian Tertulis": menit PG/Esai per peserta & ringkasan
 """
 
 from __future__ import annotations
@@ -109,10 +110,20 @@ JUMLAH = M("COUNT(*)", "Jumlah")
 
 
 def tabel(kolom: list[str], urut: list[tuple[str, bool]] | None = None, filter_: list[str] | None = None, baris: int = 1000) -> dict:
+    """Tabel baris mentah (query_mode raw)."""
     return {
         "viz_type": "table", "query_mode": "raw", "all_columns": kolom,
         "order_by_cols": [json.dumps([k, naik]) for k, naik in (urut or [])],
         "adhoc_filters": [F(f) for f in (filter_ or [])], "row_limit": baris, "server_page_length": 25,
+        "include_search": True, "table_timestamp_format": "%Y-%m-%d", "time_range": "No filter",
+    }
+
+
+def ringkasan(kelompok: list[str], metrik: list[dict], filter_: list[str] | None = None) -> dict:
+    """Tabel agregat (query_mode aggregate): satu baris per kombinasi kolom kelompok; ikut filter dashboard."""
+    return {
+        "viz_type": "table", "query_mode": "aggregate", "groupby": kelompok, "metrics": metrik, "all_columns": [],
+        "adhoc_filters": [F(f) for f in (filter_ or [])], "row_limit": 1000, "server_page_length": 25, "order_desc": True,
         "include_search": True, "table_timestamp_format": "%Y-%m-%d", "time_range": "No filter",
     }
 
@@ -135,6 +146,63 @@ def batang(x: str, metrik: list[dict], kelompok: list[str] | None = None, filter
 
 def garis(x: str, metrik: list[dict], kelompok: list[str] | None = None, filter_: list[str] | None = None, waktu: bool = True) -> dict:
     return batang(x, metrik, kelompok, filter_, waktu=waktu, jenis="echarts_timeseries_line")
+
+
+# ── Validasi durasi ujian ────────────────────────────────────────────────────
+# mart_durasi_metode: satu baris per percobaan PG/Esai (durasi.py). Dihitung di SQL supaya ikut filter dashboard.
+
+N_MEMADAI = 20          # data minimal per ujian agar P90 bermakna (P90 dari < 20 data praktis = nilai maksimum)
+MENIT_DIPAKAI = "CASE WHEN dipakai = 1 THEN menit END"
+
+
+def bulat(sql: str, desimal: int = 1) -> str:
+    return f"ROUND(CAST({sql} AS NUMERIC), {desimal})"
+
+
+def persentil(p: float, kolom: str) -> str:
+    return f"percentile_cont({p}) WITHIN GROUP (ORDER BY {kolom})"
+
+
+P90_DIPAKAI = f"CASE WHEN SUM(dipakai) >= {N_MEMADAI} THEN {persentil(0.9, MENIT_DIPAKAI)} END"
+PERSEN_HABIS = "100.0 * SUM(dipakai * habis_waktu) / NULLIF(SUM(dipakai), 0)"
+METRIK_DURASI = [
+    M("SUM(dipakai)", "Jumlah data"),
+    M("SUM(1 - dipakai)", "Dipisah"),
+    M(bulat(f"MIN({MENIT_DIPAKAI})"), "Min (menit)"),
+    M(bulat(persentil(0.5, MENIT_DIPAKAI)), "Median (menit)"),
+    M(bulat(P90_DIPAKAI), "P90 (menit)"),
+    M(bulat(f"MAX({MENIT_DIPAKAI})"), "Maks (menit)"),
+    M(bulat(PERSEN_HABIS), "% habis waktu"),
+    M(bulat("AVG(CASE WHEN dipakai = 1 AND habis_waktu = 0 THEN kosong END)", 2), "Soal kosong (normal)"),
+    M(bulat("AVG(CASE WHEN dipakai = 1 AND habis_waktu = 1 THEN kosong END)", 2), "Soal kosong (habis waktu)"),
+    M(bulat("AVG(CASE WHEN dipakai = 1 AND habis_waktu = 0 THEN nilai END)"), "Nilai (normal)"),
+    M(bulat("AVG(CASE WHEN dipakai = 1 AND habis_waktu = 1 THEN nilai END)"), "Nilai (habis waktu)"),
+    M(f"CASE WHEN SUM(dipakai) >= {N_MEMADAI} AND SUM(dipakai * habis_waktu) < 0.1 * SUM(dipakai) "
+      f"THEN CEIL({persentil(0.9, MENIT_DIPAKAI)} * 1.2 / 5) * 5 END", "Acuan P90 + 20%"),
+]
+TOTAL_DURASI = [
+    M("COUNT(total_efektif)", "Jumlah data"),
+    M("MAX(pg_alokasi + esai_alokasi)", "Alokasi PG + Esai"),
+    M(bulat("MIN(total_efektif)"), "Min (menit)"),
+    M(bulat(persentil(0.5, "total_efektif")), "Median (menit)"),
+    M(bulat(f"CASE WHEN COUNT(total_efektif) >= {N_MEMADAI} THEN {persentil(0.9, 'total_efektif')} END"), "P90 (menit)"),
+    M(bulat("MAX(total_efektif)"), "Maks (menit)"),
+]
+
+MD_DURASI = (
+    "### Validasi Durasi Ujian Tertulis\n"
+    "Bahan formulir **A. Rekaman Validasi Durasi Ujian Tertulis**. *Sumber rekaman*: log sistem CBT — jam Mulai sampai "
+    "diakhiri tiap ujian (jam dinding: waktu offline ikut terhitung; ujian CBT tanpa jeda istirahat). Pilih **Skema / Paket / "
+    "Bulan / Sesi** di panel filter kiri; unduh tabel lewat menu ⋮ chart → *Download* → Excel/CSV.\n\n"
+    "**Status** — *Normal*. *Habis waktu*: sampai batas waktu; tetap dihitung, tetapi waktu yang sebenarnya dibutuhkan ≥ "
+    "alokasi, jadi median/P90 di bawah kebutuhan nyata (jangan dipakai untuk memendekkan durasi). *Dipisah*: melewati "
+    "alokasi + 30 menit toleransi koneksi atau ujian diberi ulang — tidak ikut statistik, alasannya tetap tercatat. Data "
+    "impor lama (jam seragam satu sesi) tidak dipakai. **P90** hanya bila ≥ 20 data. **Acuan P90 + 20%** (dibulatkan ke "
+    "atas per 5 menit) hanya bila data memadai dan < 10% habis waktu — titik awal pertimbangan, bukan keputusan. Soal kosong "
+    "Esai Migas (jawaban berkas) tidak terdeteksi.\n\n"
+    "**Diisi manual di formulir**: revisi skema/MUK, TUK, pengkaji, akomodasi, gangguan yang hanya dicatat pengawas, "
+    "durasi usulan, keputusan & tanda tangan."
+)
 
 
 # ── Spesifikasi dashboard ────────────────────────────────────────────────────
@@ -250,7 +318,56 @@ DASHBOARD = [
          ("chart", "Peserta berisiko tidak lulus (belum diputuskan)", "mart_risiko_peserta",
           tabel(["no_peserta", "skema", "sesi", "skor", "ambang", "risiko_tidak_lulus", "kategori_risiko"], [("risiko_tidak_lulus", False)]), 7, 45)],
     ]),
+    ("Validasi Durasi Ujian", "analitik-durasi", [
+        [("md", MD_DURASI, 12, 34)],
+        [("chart", "Durasi: data PG dipakai", "mart_durasi_metode",
+          angka(M("SUM(dipakai)", "Data"), ["metode = 'Pilihan ganda'"], "percobaan dengan waktu nyata"), 3, 22),
+         ("chart", "Durasi: data esai dipakai", "mart_durasi_metode",
+          angka(M("SUM(dipakai)", "Data"), ["metode = 'Esai'"], "percobaan dengan waktu nyata"), 3, 22),
+         ("chart", "Durasi: esai sampai batas waktu (%)", "mart_durasi_metode",
+          angka(M(PERSEN_HABIS, "% habis waktu"), ["metode = 'Esai'"], "dari data esai yang dipakai"), 3, 22),
+         ("chart", "Durasi: median total PG + Esai (menit)", "mart_durasi_peserta",
+          angka(M(persentil(0.5, "total_efektif"), "Median"), subjudul="observasi KAN: 120–150 menit"), 3, 22)],
+        [("chart", "Durasi: ringkasan per metode (tabel 3)", "mart_durasi_metode",
+          ringkasan(["skema", "paket", "metode", "ujian", "alokasi_menit", "jumlah_soal"], METRIK_DURASI), 12, 60)],
+        [("chart", "Durasi: % habis waktu per skema", "mart_durasi_metode",
+          batang("skema", [M(PERSEN_HABIS, "% habis waktu")], ["metode"]), 7, 50),
+         ("chart", "Durasi: total PG + Esai per skema", "mart_durasi_peserta",
+          ringkasan(["skema", "paket"], TOTAL_DURASI), 5, 50)],
+        [("chart", "Durasi: data aktual per peserta (tabel 2)", "mart_durasi_peserta",
+          tabel(["tanggal_sesi", "sesi", "skema", "paket", "no_peserta", "pg_menit", "esai_menit", "total_efektif", "keterangan"],
+                [("tanggal_sesi", True), ("no_peserta", True)], baris=5000), 12, 70)],
+        [("chart", "Durasi: kasus yang dipisah dari statistik", "mart_durasi_metode",
+          tabel(["tanggal_sesi", "sesi", "skema", "no_peserta", "metode", "menit", "alokasi_menit", "status"],
+                [("tanggal_sesi", True)], ["dipakai = 0"]), 12, 40)],
+    ]),
 ]
+
+# Filter native per dashboard (slug → [(nama, tabel target, kolom, kolom filter induk)]). Filter berlaku ke semua chart
+# dashboard lewat nama kolom, jadi kolomnya harus ada di setiap tabel yang dipakai dashboard itu (FilterNativeTest).
+FILTER_NATIVE = {
+    "analitik-durasi": [
+        ("Skema", "mart_durasi_metode", "skema", []),
+        ("Paket", "mart_durasi_metode", "paket", []),
+        ("Bulan sesi", "mart_durasi_metode", "bulan", []),
+        ("Sesi", "mart_durasi_metode", "sesi", ["skema"]),
+    ],
+}
+
+
+def _filter_native(slug: str, ds, chart_ids: list[int]) -> list[dict]:
+    def fid(kolom: str) -> str:
+        return f"NATIVE_FILTER-{slug}-{kolom}"
+
+    return [{
+        "id": fid(kolom), "name": nama, "type": "NATIVE_FILTER", "filterType": "filter_select", "description": "",
+        "targets": [{"datasetId": ds(tabel_), "column": {"name": kolom}}],
+        "controlValues": {"multiSelect": True, "enableEmptyFilter": False, "defaultToFirstItem": False,
+                          "inverseSelection": False, "searchAllOptions": False},
+        "defaultDataMask": {"extraFormData": {}, "filterState": {}, "ownState": {}},
+        "cascadeParentIds": [fid(k) for k in induk], "scope": {"rootPath": ["ROOT_ID"], "excluded": []},
+        "chartsInScope": chart_ids, "tabsInScope": [],
+    } for nama, tabel_, kolom, induk in FILTER_NATIVE.get(slug, [])]
 
 
 def _tata_letak(judul: str, baris: list[list[tuple]]) -> dict:
@@ -281,12 +398,16 @@ def _tata_letak(judul: str, baris: list[list[tuple]]) -> dict:
     return pos
 
 
-def konteks_query(ds_id: int, form: dict) -> dict:
+def konteks_query(ds_id: int, form: dict, saring: list[str] | None = None) -> dict:
     """Query yang setara dengan chart, untuk POST /api/v1/chart/data: memastikan kolom, metrik & filter SQL valid di gudang.
-    Dashboard sendiri menyusun query di browser dari form_data, jadi ini hanya pemeriksaan (tanpa post-processing)."""
+    Dashboard sendiri menyusun query di browser dari form_data, jadi ini hanya pemeriksaan (tanpa post-processing).
+    `saring` = kolom filter native dashboard: ditambahkan sebagai filter IN supaya kolom yang tidak ada ketahuan."""
     where = " AND ".join(f"({f['sqlExpression']})" for f in form.get("adhoc_filters", []))
     jenis = form["viz_type"]
-    if jenis == "table":
+    if jenis == "table" and form.get("query_mode") == "aggregate":
+        q = {"columns": form["groupby"], "metrics": form["metrics"], "orderby": [[form["metrics"][0], False]],
+             "row_limit": form["row_limit"]}
+    elif jenis == "table":
         q = {"columns": form["all_columns"], "orderby": [json.loads(o) for o in form["order_by_cols"]], "row_limit": form["row_limit"]}
     elif jenis == "big_number_total":
         q = {"metrics": [form["metric"]], "row_limit": 1}
@@ -296,25 +417,29 @@ def konteks_query(ds_id: int, form: dict) -> dict:
             x = {"columnType": "BASE_AXIS", "expressionType": "SQL", "sqlExpression": x, "label": x, "timeGrain": form["time_grain_sqla"]}
         q = {"columns": [x, *form["groupby"]], "metrics": form["metrics"], "orderby": [[form["metrics"][0], False]],
              "row_limit": form["row_limit"]}
-    q.update({"filters": [], "extras": {"where": where, "having": ""}, "time_range": "No filter",
+    q.update({"filters": [{"col": k, "op": "IN", "val": ["__cek_filter__"]} for k in (saring or [])],
+              "extras": {"where": where, "having": ""}, "time_range": "No filter",
               "applied_time_extras": {}, "annotation_layers": []})
     return {"datasource": {"id": ds_id, "type": "table"}, "force": True, "queries": [q],
             "form_data": form, "result_format": "json", "result_type": "full"}
 
 
-def periksa(k: Klien, chart: list[tuple[str, int, dict]]) -> list[str]:
-    """Jalankan query setiap chart; kembalikan daftar galat (kosong = semua chart bisa dimuat)."""
+def periksa(k: Klien, chart: list[tuple[str, int, dict, list[str]]]) -> list[str]:
+    """Jalankan query setiap chart (dan sekali lagi dengan kolom filter native dashboard-nya); kembalikan daftar galat
+    (kosong = semua chart bisa dimuat)."""
     galat, kosong = [], []
-    for nama, ds_id, form in chart:
-        try:
-            r = k.minta("POST", "/api/v1/chart/data", konteks_query(ds_id, form))
-            hasil = r["result"][0]
-            if hasil.get("error"):
-                galat.append(f"{nama}: {hasil['error']}")
-            elif not hasil.get("rowcount"):
-                kosong.append(nama)
-        except RuntimeError as e:
-            galat.append(f"{nama}: {e}")
+    for nama, ds_id, form, saring in chart:
+        for kolom in ([None, saring] if saring else [None]):
+            label = f"{nama} (filter {', '.join(kolom)})" if kolom else nama
+            try:
+                r = k.minta("POST", "/api/v1/chart/data", konteks_query(ds_id, form, kolom))
+                hasil = r["result"][0]
+                if hasil.get("error"):
+                    galat.append(f"{label}: {hasil['error']}")
+                elif not hasil.get("rowcount") and not kolom:
+                    kosong.append(nama)
+            except RuntimeError as e:
+                galat.append(f"{label}: {e}")
     tanpa_baris = "; tanpa baris (belum ada data): " + ", ".join(kosong) if kosong else ""
     print(f"  Pemeriksaan query: {len(chart) - len(galat)}/{len(chart)} chart berhasil{tanpa_baris}")
     return galat
@@ -348,8 +473,9 @@ def siapkan(url: str, pengguna: str, sandi: str, gudang_uri: str, tunggu_detik: 
                 dataset[nama_tabel] = k.minta("POST", "/api/v1/dataset/", {"database": db_id, "schema": "public", "table_name": nama_tabel})["id"]
         return dataset[nama_tabel]
 
-    semua_chart: list[tuple[str, int, dict]] = []
+    semua_chart: list[tuple[str, int, dict, list[str]]] = []
     for judul, slug, baris in DASHBOARD:
+        saring = [kolom for _, _, kolom, _ in FILTER_NATIVE.get(slug, [])]
         dash = k.cari("dashboard", "dashboard_title", judul)
         dash_id = dash["id"] if dash else k.minta("POST", "/api/v1/dashboard/", {"dashboard_title": judul, "slug": slug, "published": True})["id"]
         tata = []
@@ -371,12 +497,14 @@ def siapkan(url: str, pengguna: str, sandi: str, gudang_uri: str, tunggu_detik: 
                 else:
                     chart_id = k.minta("POST", "/api/v1/chart/", data_chart)["id"]
                 baris_tata.append(("chart", nama, chart_id, lebar, tinggi))
-                semua_chart.append((nama, ds_id, form))
+                semua_chart.append((nama, ds_id, form, saring))
             tata.append(baris_tata)
+        id_chart = [i[2] for b in tata for i in b if i[0] == "chart"]
         k.minta("PUT", f"/api/v1/dashboard/{dash_id}", {
             "dashboard_title": judul, "slug": slug, "published": True,
             "position_json": json.dumps(_tata_letak(judul, tata)),
-            "json_metadata": json.dumps({"native_filter_configuration": [], "timed_refresh_immune_slices": [],
+            "json_metadata": json.dumps({"native_filter_configuration": _filter_native(slug, ds, id_chart),
+                                         "timed_refresh_immune_slices": [],
                                          "expanded_slices": {}, "refresh_frequency": 0, "color_scheme": "supersetColors",
                                          "label_colors": {}, "cross_filters_enabled": True}),
         })

@@ -244,3 +244,17 @@ class KolomDashboardTest(unittest.TestCase):
 
     def test_ekspor_kosong(self):
         self.periksa({})
+
+    def test_kolom_filter_native_ada_di_semua_tabel_dashboardnya(self):
+        """Filter native berlaku ke setiap chart dashboard lewat nama kolom: kolom yang tidak ada = chart galat."""
+        from analitik_edukia.superset import DASHBOARD, FILTER_NATIVE
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            tulis_ekspor(tmp, {})
+            mart, _ = olah(Ekspor(tmp))
+        for _, slug, baris in DASHBOARD:
+            tabel_dashboard = {i[2] for isi in baris for i in isi if i[0] == "chart"}
+            for nama, target, kolom, _ in FILTER_NATIVE.get(slug, []):
+                self.assertIn(target, tabel_dashboard, nama)
+                for t in tabel_dashboard:
+                    self.assertIn(kolom, mart[t].columns, f"filter {nama}: kolom {kolom} tidak ada di {t}")

@@ -136,6 +136,11 @@ def kemiripan_esai(eks: Ekspor) -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(pasangan, columns=kolom_p), pd.DataFrame(kunci, columns=kolom_k)
 
 
+# config lsp.toleransi_koneksi_menit di aplikasi CBT (bawaan 30; tidak ikut ekspor): batas jam dinding ujian PG/Esai
+# = mulai + durasi + toleransi.
+TOLERANSI_KONEKSI_MENIT = 30
+
+
 def waktu_ujian(eks: Ekspor) -> pd.DataFrame:
     """Lama pengerjaan PG/Esai per peserta, dibanding median ujian yang sama."""
     nilai = eks["nilai_ujian"].dropna(subset=["mulai", "selesai"])
@@ -160,7 +165,7 @@ def waktu_ujian(eks: Ekspor) -> pd.DataFrame:
     catatan[(~nyata).to_numpy()] = "Waktu tidak tercatat per peserta (data impor)"
     cepat_tinggi = nyata & (df["rasio_median"] <= 0.35) & (df["persentil_nilai"] >= 0.8) & (df["tipe"] == "Pilihan Ganda") & (n_ujian >= 5)
     catatan[cepat_tinggi.to_numpy()] = "Sangat cepat dengan nilai tinggi"
-    melewati = nyata & (df["menit"] > df["durasi_menit"] + 30)
+    melewati = nyata & (df["menit"] > df["durasi_menit"] + TOLERANSI_KONEKSI_MENIT)
     catatan[(melewati & (catatan == "")).to_numpy()] = "Melewati durasi + toleransi koneksi (cek kendala/ujian ulang)"
     df["catatan"] = catatan
     return df[["sesi_id", "ujian_id", "peserta_id", "tipe", "mulai", "menit", "durasi_menit", "median_menit_ujian",

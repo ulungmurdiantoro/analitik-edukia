@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import __version__, asesor, gudang, integritas, operasional, prediksi, psikometri
+from . import __version__, asesor, durasi, gudang, integritas, operasional, prediksi, psikometri
 from .muat import Ekspor
 
 MODUL = [
@@ -23,6 +23,7 @@ MODUL = [
     ("Integritas ujian", integritas),
     ("Asesor", asesor),
     ("Prediksi & resertifikasi", prediksi),
+    ("Validasi durasi ujian", durasi),
 ]
 
 

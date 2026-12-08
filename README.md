@@ -1,8 +1,8 @@
 # Analitik Edukia: gudang data + Superset
 
 Analitik lanjutan untuk CBT/LSP: operasional sertifikasi, mutu soal PG (psikometri), integritas ujian, kalibrasi
-asesor, serta prediksi dan resertifikasi. Hasilnya berupa tabel *mart* di gudang data. Superset membaca tabel itu
-untuk lima dashboard.
+asesor, prediksi dan resertifikasi, serta validasi durasi ujian. Hasilnya berupa tabel *mart* di gudang data.
+Superset membaca tabel itu untuk enam dashboard.
 
 Repo ini terpisah dari aplikasi CBT (`cbt.sistemedu.com`). Aplikasi hanya menyediakan ekspor CSV
 (`php artisan analitik:ekspor`); semua yang lain ada di sini. Keduanya terhubung lewat folder ekspor saja, dengan
@@ -11,7 +11,7 @@ kontrak kolom di [`analitik_edukia/kontrak.py`](analitik_edukia/kontrak.py) (lih
 ```
 Aplikasi CBT (Laravel)                    Pengolah Python (repo ini)                 Superset
 php artisan analitik:ekspor   ──CSV──▶    python -m analitik_edukia jalankan  ──▶    gudang Postgres (baca-saja)
- (kolom whitelist, tanpa PII)              (numpy/pandas → mart + snapshot)           5 dashboard (dibuat lewat API)
+ (kolom whitelist, tanpa PII)              (numpy/pandas → mart + snapshot)           6 dashboard (dibuat lewat API)
 ```
 
 ## Aturan privasi (jangan dilonggarkan)
@@ -114,6 +114,7 @@ Jadwal harian (cron di host), mis. setelah ekspor Laravel pukul 02:00:
 | Integritas Ujian | `mart_kemiripan_pg`, `mart_kemiripan_esai`, `mart_esai_mirip_kunci`, `mart_waktu_ujian` | jawaban salah identik (p Poisson-binomial + Bonferroni), kemiripan esai (MinHash), esai mirip kunci, waktu pengerjaan janggal |
 | Penilaian Asesor | `mart_asesor`, `mart_asesor_beban` | efek keparahan (lunak/keras) per komponen & skema, sebaran nilai, beban per bulan |
 | Prediksi & Resertifikasi | `mart_resertifikasi`, `mart_permohonan_bulanan`, `mart_validitas_apl03`, `mart_validitas_kriteria`, `mart_model_risiko`, `mart_faktor_risiko`, `mart_risiko_peserta` | sertifikat yang akan habis, ramalan permohonan (Holt teredam, pita 80%), validitas FR.APL.03, model risiko tidak lulus |
+| Validasi Durasi Ujian | `mart_durasi_metode`, `mart_durasi_peserta` | bahan formulir *A. Rekaman Validasi Durasi Ujian Tertulis*: menit PG/Esai per peserta (tabel 2) dan min/median/P90/maks, % habis waktu, soal kosong & nilai per skema × paket × metode (tabel 3). Filter Skema / Paket / Bulan sesi / Sesi |
 
 ## Cara membaca hasilnya
 
@@ -127,6 +128,11 @@ Jadwal harian (cron di host), mis. setelah ekspor Laravel pukul 02:00:
 - **Model risiko** hanya dipakai bila AUC validasi silang ≥ 0,65 dan data tidak lulus cukup. Jangan dipakai untuk
   menolak peserta.
 - **Validitas FR.APL.03** terbatas rentangnya: hanya pemohon yang layak yang sampai ke ujian.
+- **Durasi ujian** = jam dinding dari Mulai sampai diakhiri (waktu offline ikut terhitung; tanpa jeda istirahat).
+  Percobaan yang *habis waktu* tetap dihitung, tetapi waktu yang sebenarnya dibutuhkan ≥ alokasi, jadi median/P90
+  ujian dengan banyak kasus habis waktu berada di bawah kebutuhan nyata. Melewati alokasi + 30 menit toleransi
+  koneksi atau diberi ulang = *dipisah* (tidak ikut statistik, alasannya tetap tampil). P90 hanya bila ≥ 20 data.
+  *Acuan P90 + 20%* hanya titik awal: durasi usulan, akomodasi, revisi MUK dan keputusan tetap diisi Manajer Skema.
 
 ## Yang belum bisa
 
@@ -159,5 +165,6 @@ python -m unittest discover -s tests -t .     # numpy + pandas cukup
 ```
 
 - `tests/test_jalankan.py` membuat ekspor sintetis dari `KOLOM_EKSPOR`. Test `KolomDashboardTest` memastikan setiap
-  kolom yang dipakai dashboard ada di mart; `tests/test_superset.py` menguji pembuatan dashboard dengan API tiruan.
+  kolom yang dipakai dashboard (termasuk kolom filter native) ada di mart; `tests/test_superset.py` menguji pembuatan
+  dashboard dengan API tiruan.
 - Test sisi ekspor ada di repo CBT: `php artisan test --filter=AnalitikEkspor`.
