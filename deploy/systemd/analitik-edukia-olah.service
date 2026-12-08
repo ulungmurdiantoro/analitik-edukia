@@ -1,0 +1,19 @@
+# Ekspor CBT → olah ke gudang → buang cache data Superset. Dijalankan timer harian (analitik-edukia-olah.timer).
+# Untuk server yang sama dengan aplikasi CBT; sesuaikan path aplikasi bila berbeda. Panduan: docs/deploy-debian-13.md.
+# Uji manual: sudo systemctl start analitik-edukia-olah.service && journalctl -u analitik-edukia-olah.service -n 50
+
+[Unit]
+Description=Analitik Edukia: ekspor CBT lalu olah ke gudang
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/analitik-edukia
+# 1) Ekspor dari aplikasi CBT sebagai www-data (folder ekspor dibuat 0750 milik www-data → dibaca kontainer lewat grup 33).
+ExecStart=/usr/sbin/runuser -u www-data -- /usr/bin/php /var/www/cbt.sistemedu.com/artisan analitik:ekspor
+# 2) Olah ekspor → mart & snapshot di gudang.
+ExecStart=/usr/bin/docker compose run --rm olah
+# 3) Buang cache hasil query Superset (6 jam) supaya dashboard langsung memakai data baru; cache lain tidak disentuh.
+ExecStart=/usr/bin/docker compose exec -T redis sh -c "redis-cli --scan --pattern 'superset_data_*' | xargs -r redis-cli del"
+TimeoutStartSec=1h

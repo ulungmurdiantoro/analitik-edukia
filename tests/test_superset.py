@@ -147,6 +147,19 @@ class SupersetTest(unittest.TestCase):
             self.jalankan(k)
         self.assertEqual(len(k.objek["dashboard"]), len(superset.DASHBOARD))   # dashboard tetap dibuat
 
+    def test_kuki_secure_tetap_dikirim_lewat_http_internal(self):
+        """SUPERSET_HTTPS=1 → kuki sesi Secure; bootstrap memanggil http://superset:8088 dan tetap harus mengirimnya (CSRF)."""
+        import http.cookiejar
+        import urllib.request
+
+        k = superset.Klien("http://superset:8088")
+        kuki = next(h for h in k.opener.handlers if isinstance(h, urllib.request.HTTPCookieProcessor)).cookiejar
+        kuki.set_cookie(http.cookiejar.Cookie(
+            0, "session", "abc", None, False, "superset.local", True, False, "/", True, True, None, False, None, None, {}))
+        req = urllib.request.Request("http://superset:8088/api/v1/database/1", method="PUT")
+        kuki.add_cookie_header(req)
+        self.assertEqual(req.get_header("Cookie"), "session=abc")
+
     def test_rison(self):
         self.assertEqual(superset.rison({"filters": [{"col": "table_name", "opr": "eq", "value": "mart_soal_pg"}], "page_size": 100}),
                          "(filters:!((col:table_name,opr:eq,value:mart_soal_pg)),page_size:100)")

@@ -1,0 +1,13 @@
+# Jadwal harian analitik-edukia-olah.service, pukul 02:00 WIB apa pun zona waktu server.
+# Pasang: sudo systemctl enable --now analitik-edukia-olah.timer   Cek: systemctl list-timers analitik-edukia-olah.timer
+
+[Unit]
+Description=Jadwal harian Analitik Edukia (02:00 WIB)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Jakarta
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

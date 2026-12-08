@@ -23,6 +23,7 @@ sebelahnya). Panduan pemakaian: `README.md`.
 | `analitik_edukia/gudang.py` | tulis mart (diganti) & `snap_*` (per tanggal) ke CSV / SQLite / Postgres |
 | `analitik_edukia/superset.py` | spesifikasi 6 dashboard (+ filter native `FILTER_NATIVE`) + bootstrap REST API (idempoten) + pemeriksaan query tiap chart |
 | `docker-compose.yml`, `superset/`, `postgres/init.sh` | Postgres (user `gudang_tulis` & `gudang_baca` baca-saja), Redis, Superset 6.1 |
+| `docs/deploy-debian-13.md`, `deploy/` | panduan deploy produksi (analitik-edukia.sistemedu.com) + konfigurasi nginx & timer systemd |
 
 ## Konvensi
 
@@ -33,4 +34,7 @@ sebelahnya). Panduan pemakaian: `README.md`.
   dipakai dashboard itu. Metrik yang harus ikut filter (median, P90, persen) dihitung di SQL chart, bukan di mart.
 - Env port host = `SUPERSET_HOST_PORT` / `GUDANG_HOST_PORT` — **bukan** `SUPERSET_PORT` (dibaca image Superset sebagai
   port di dalam kontainer). Setiap kontainer hanya menerima rahasia yang dipakainya (tanpa `env_file`).
+- Produksi = `SUPERSET_HTTPS=1` (kuki sesi Secure). Bootstrap tetap memanggil `http://superset:8088`, jadi `Klien` memakai
+  `KebijakanKuki` agar kuki Secure dikirim balik (tanpa itu: "CSRF session token is missing"). Uji perubahan bootstrap juga
+  dengan `SUPERSET_HTTPS=1 docker compose up -d superset`.
 - Jangan cetak isi `.env` (kata sandi). Test: `python -m unittest discover -s tests -t .`

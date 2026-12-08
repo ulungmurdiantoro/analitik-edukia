@@ -45,10 +45,20 @@ def rison(v) -> str:
     return "'" + s.replace("!", "!!").replace("'", "!'") + "'"
 
 
+class KebijakanKuki(http.cookiejar.DefaultCookiePolicy):
+    """Di produksi (SUPERSET_HTTPS=1) kuki sesi Superset bertanda Secure, sedangkan klien ini memanggil Superset lewat http di
+    jaringan internal Docker (http://superset:8088). Tanpa kebijakan ini kuki tidak dikirim balik dan setiap POST/PUT
+    ditolak: "The CSRF session token is missing"."""
+
+    def return_ok_secure(self, cookie, request):
+        return True
+
+
 class Klien:
     def __init__(self, url: str):
         self.url = url.rstrip("/")
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        kuki = http.cookiejar.CookieJar(policy=KebijakanKuki())
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(kuki))
         self.token: str | None = None
         self.csrf: str | None = None
 
