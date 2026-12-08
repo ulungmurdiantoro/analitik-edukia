@@ -274,7 +274,7 @@ pasang_jadwal() {
     chmod 644 "/etc/systemd/system/$UNIT.service"
     systemctl daemon-reload
     systemctl enable --now "$UNIT.timer" > /dev/null 2>&1
-    systemctl list-timers "$UNIT.timer" --no-pager | head -n2
+    systemctl list-timers "$UNIT.timer" --no-pager | sed -n 1,2p    # bukan head: head menutup pipa → SIGPIPE → gagal karena pipefail
 }
 
 situs_nginx() {  # situs_nginx PORT
@@ -438,7 +438,7 @@ perintah_status() {
     langkah "Kesehatan Superset"
     if curl -fsS "http://127.0.0.1:$(baca_env SUPERSET_HOST_PORT 8088)/health"; then echo; else awas "Superset tidak menjawab."; fi
     langkah "Jadwal & proses harian terakhir"
-    systemctl list-timers "$UNIT.timer" --no-pager | head -n2 || true
+    systemctl list-timers "$UNIT.timer" --no-pager | sed -n 1,2p || true
     journalctl -u "$UNIT.service" -n 15 --no-pager 2> /dev/null || true
 }
 
