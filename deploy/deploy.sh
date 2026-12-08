@@ -11,7 +11,8 @@
 #
 # Opsi:  --domain NAMA      bawaan analitik-edukia.sistemedu.com
 #        --email ALAMAT     email Let's Encrypt (tanpa ini certbot menanyakannya)
-#        --cbt FOLDER       aplikasi CBT di server ini, bawaan /var/www/cbt.sistemedu.com
+#        --cbt FOLDER       aplikasi CBT di server ini, bawaan /var/www/cbt.sistemedu.com; cukup diberi saat
+#                           pasang — perintah berikutnya membacanya dari .env (ANALITIK_EKSPOR_HOST)
 #        --tanpa-https      lewati web server & sertifikat (pasang sendiri / DNS belum siap)
 # Variabel lingkungan (jarang perlu): APP_DIR, REPO_URL, BRANCH, WEB_USER, SUPERSET_HOST_PORT, GUDANG_HOST_PORT.
 #
@@ -24,7 +25,9 @@ DOMAIN=${DOMAIN:-analitik-edukia.sistemedu.com}
 APP_DIR=${APP_DIR:-/srv/analitik-edukia}
 REPO_URL=${REPO_URL:-https://github.com/ulungmurdiantoro/analitik-edukia.git}
 BRANCH=${BRANCH:-master}
+CBT_DIBERI=${CBT_DIR:+1}            # --cbt / CBT_DIR diberi → jangan diganti folder yang tercatat di .env
 CBT_DIR=${CBT_DIR:-/var/www/cbt.sistemedu.com}
+SUFIKS_EKSPOR=/storage/app/private/analitik/ekspor
 WEB_USER=${WEB_USER:-www-data}
 EMAIL=${EMAIL:-}
 TANPA_HTTPS=${TANPA_HTTPS:-0}
@@ -52,7 +55,7 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --domain)      DOMAIN=${2:?--domain butuh nilai}; shift 2 ;;
         --email)       EMAIL=${2:?--email butuh nilai}; shift 2 ;;
-        --cbt)         CBT_DIR=${2:?--cbt butuh folder}; shift 2 ;;
+        --cbt)         CBT_DIR=${2:?--cbt butuh folder}; CBT_DIBERI=1; shift 2 ;;
         --tanpa-https) TANPA_HTTPS=1; shift ;;
         -h|--help)     pakai ;;
         *)             awas "Opsi tidak dikenal: $1"; pakai 2 ;;
@@ -91,7 +94,14 @@ git_repo() {  # git sebagai pemilik folder, supaya tidak kena "dubious ownership
 }
 
 cbt_ada()      { [[ -f $CBT_DIR/artisan ]]; }
-folder_ekspor() { baca_env ANALITIK_EKSPOR_HOST "$CBT_DIR/storage/app/private/analitik/ekspor"; }
+folder_ekspor() { baca_env ANALITIK_EKSPOR_HOST "$CBT_DIR$SUFIKS_EKSPOR"; }
+
+ingat_cbt() {  # tanpa --cbt: pakai folder CBT yang tercatat di .env (ANALITIK_EKSPOR_HOST) sejak pemasangan
+    local e
+    [[ -z $CBT_DIBERI && -f $APP_DIR/.env ]] || return 0
+    e=$(baca_env ANALITIK_EKSPOR_HOST "")
+    if [[ $e == *"$SUFIKS_EKSPOR" ]]; then CBT_DIR=${e%"$SUFIKS_EKSPOR"}; fi
+}
 
 # ── Langkah ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -194,7 +204,7 @@ siapkan_env() {
             setel_env "$k" "$(openssl rand -hex 32)"
         done < <(sed -n 's/^\([A-Z_]*\)=ganti-.*/\1/p' "$f")
         setel_env SUPERSET_HTTPS 1
-        setel_env ANALITIK_EKSPOR_HOST "$CBT_DIR/storage/app/private/analitik/ekspor"
+        setel_env ANALITIK_EKSPOR_HOST "$CBT_DIR$SUFIKS_EKSPOR"
         # Folder ekspor dibuat 0750 milik web server → kontainer pengolah membacanya lewat grup web server.
         gid=$(getent group "$WEB_USER" | cut -d: -f3 || true)
         [[ -n $gid ]] && setel_env OLAH_USER "10001:$gid"
@@ -385,6 +395,7 @@ perintah_pasang() {
     ambil_kode
     pakai_skrip_terbaru
     cd "$APP_DIR"
+    ingat_cbt
     cek_kapasitas
     pasang_docker
     siapkan_env
@@ -401,6 +412,7 @@ perintah_perbarui() {
     ambil_kode
     pakai_skrip_terbaru
     cd "$APP_DIR"
+    ingat_cbt
     periksa_env
     jalankan_stack
     olah_bila_ada_ekspor
