@@ -89,7 +89,7 @@ di **dalam** kontainer.
 - Setiap kontainer hanya menerima rahasia yang dipakainya. Superset tidak memegang kata sandi superuser Postgres
   maupun user tulis gudang.
 - `ANALITIK_EKSPOR_HOST` wajib diisi: path lengkap folder ekspor di host (mis.
-  `/var/www/cbt.sistemedu.com/storage/app/private/analitik/ekspor`; di Windows `C:/…/storage/app/private/analitik/ekspor`).
+  `/var/www/lsp-cbt.sistemedu.com/storage/app/private/analitik/ekspor`; di Windows `C:/…/storage/app/private/analitik/ekspor`).
   Kontainer `olah` harus bisa membacanya. Bila Docker berjalan di server aplikasi yang sama, setel
   `OLAH_USER=10001:33` (grup `www-data`). Bila servernya berbeda, salin folder ekspor (rsync/scp) lalu arahkan
   `ANALITIK_EKSPOR_HOST` ke salinan itu.
@@ -102,8 +102,8 @@ di **dalam** kontainer.
 **Deploy ke server** (Debian 13, nginx + HTTPS di `analitik-edukia.sistemedu.com`, timer harian systemd):
 
 ```bash
-sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
-sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang      # berikutnya: … deploy.sh perbarui
+sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /var/www/analitik-edukia
+sudo bash /var/www/analitik-edukia/deploy/deploy.sh pasang      # berikutnya: … deploy.sh perbarui
 ```
 
 Penjelasan langkahnya ada di [docs/deploy-debian-13.md](docs/deploy-debian-13.md), dan berkas konfigurasinya di
@@ -112,7 +112,7 @@ Penjelasan langkahnya ada di [docs/deploy-debian-13.md](docs/deploy-debian-13.md
 Jadwal harian (cron di host), mis. setelah ekspor Laravel pukul 02:00:
 
 ```cron
-30 2 * * *  cd /srv/analitik-edukia && docker compose run --rm olah >> /var/log/analitik-olah.log 2>&1
+30 2 * * *  cd /var/www/analitik-edukia && docker compose run --rm olah >> /var/log/analitik-olah.log 2>&1
 ```
 
 ## Dashboard dan mart

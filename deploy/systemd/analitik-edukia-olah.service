@@ -9,9 +9,9 @@ After=docker.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/srv/analitik-edukia
+WorkingDirectory=/var/www/analitik-edukia
 # 1) Ekspor dari aplikasi CBT sebagai www-data (folder ekspor dibuat 0750 milik www-data → dibaca kontainer lewat grup 33).
-ExecStart=/usr/sbin/runuser -u www-data -- /usr/bin/php /var/www/cbt.sistemedu.com/artisan analitik:ekspor
+ExecStart=/usr/sbin/runuser -u www-data -- /usr/bin/php /var/www/lsp-cbt.sistemedu.com/artisan analitik:ekspor
 # 2) Olah ekspor → mart & snapshot di gudang.
 ExecStart=/usr/bin/docker compose run --rm olah
 # 3) Buang cache hasil query Superset (6 jam) supaya dashboard langsung memakai data baru; cache lain tidak disentuh.

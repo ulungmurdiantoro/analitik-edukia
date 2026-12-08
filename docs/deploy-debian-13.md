@@ -2,7 +2,7 @@
 
 Panduan ini memasang gudang analitik + Superset di server Debian 13 (trixie) dan membukanya di
 **https://analitik-edukia.sistemedu.com**. Asumsinya server ini **sama** dengan server aplikasi CBT
-(`/var/www/cbt.sistemedu.com`, web server berjalan sebagai `www-data`). Bila servernya berbeda, ikuti langkah biasa
+(`/var/www/lsp-cbt.sistemedu.com`, web server berjalan sebagai `www-data`). Bila servernya berbeda, ikuti langkah biasa
 lalu ganti langkah 8 dengan [bagian 10](#10-bila-server-analitik-terpisah-dari-server-cbt).
 
 ```
@@ -41,8 +41,8 @@ server cukup meng-klon lewat HTTPS (tanpa deploy key). Isinya hanya kode; `.env`
 
 ```bash
 sudo apt update && sudo apt install -y git
-sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
-sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang --email ALAMAT-EMAIL-ANDA
+sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /var/www/analitik-edukia
+sudo bash /var/www/analitik-edukia/deploy/deploy.sh pasang --email ALAMAT-EMAIL-ANDA
 ```
 
 `pasang` mengerjakan langkah 1–8 berurutan dan aman diulang:
@@ -61,20 +61,20 @@ sertifikat yang masih berlaku tidak ditimpa.
 
 | Perintah | Kegunaan |
 |---|---|
-| `sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang` | pemasangan pertama; ulangi bila ada langkah yang gagal |
-| `sudo bash /srv/analitik-edukia/deploy/deploy.sh perbarui` | setelah push commit baru: `git pull`, build, ekspor, `olah`, `olah superset`, perbarui unit systemd |
-| `sudo bash /srv/analitik-edukia/deploy/deploy.sh https` | hanya web server + sertifikat, mis. setelah DNS baru aktif |
-| `sudo bash /srv/analitik-edukia/deploy/deploy.sh status` | kontainer, kesehatan Superset, jadwal & log proses harian terakhir |
+| `sudo bash /var/www/analitik-edukia/deploy/deploy.sh pasang` | pemasangan pertama; ulangi bila ada langkah yang gagal |
+| `sudo bash /var/www/analitik-edukia/deploy/deploy.sh perbarui` | setelah push commit baru: `git pull`, build, ekspor, `olah`, `olah superset`, perbarui unit systemd |
+| `sudo bash /var/www/analitik-edukia/deploy/deploy.sh https` | hanya web server + sertifikat, mis. setelah DNS baru aktif |
+| `sudo bash /var/www/analitik-edukia/deploy/deploy.sh status` | kontainer, kesehatan Superset, jadwal & log proses harian terakhir |
 
 Opsi lainnya:
 
 - `--domain NAMA` mengganti domain.
-- `--cbt FOLDER` dipakai bila aplikasi CBT tidak di `/var/www/cbt.sistemedu.com`.
+- `--cbt FOLDER` dipakai bila aplikasi CBT tidak di `/var/www/lsp-cbt.sistemedu.com`.
 - `--tanpa-https` melewati web server dan sertifikat.
 
 Bila aplikasi CBT tidak ada di server ini, ekspor dan timer dilewati; lanjutkan dengan [bagian 10](#10-bila-server-analitik-terpisah-dari-server-cbt).
 Skrip tidak mencetak isi `.env`. Kata sandi admin Superset dilihat dengan
-`sudo grep ^SUPERSET_ADMIN_PASSWORD= /srv/analitik-edukia/.env`. Setelah selesai, lanjutkan ke
+`sudo grep ^SUPERSET_ADMIN_PASSWORD= /var/www/analitik-edukia/.env`. Setelah selesai, lanjutkan ke
 [bagian 7](#7-login-dan-hak-akses) untuk membuat akun.
 
 ## 1. Pasang Docker Engine
@@ -108,8 +108,8 @@ setara root.
 **Cara A — git (disarankan, pembaruan cukup `git pull`).** Repo-nya publik, jadi tidak perlu kunci SSH:
 
 ```bash
-sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
-sudo chown -R "$USER": /srv/analitik-edukia     # supaya langkah 3–9 bisa diketik tanpa sudo untuk berkas
+sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /var/www/analitik-edukia
+sudo chown -R "$USER": /var/www/analitik-edukia     # supaya langkah 3–9 bisa diketik tanpa sudo untuk berkas
 ```
 
 Bila repo kelak dijadikan private, pakai *deploy key* baca-saja:
@@ -123,22 +123,22 @@ Host github-analitik
   User git
   IdentityFile ~/.ssh/analitik_edukia_deploy
 EOF
-sudo mkdir -p /srv/analitik-edukia && sudo chown "$USER": /srv/analitik-edukia
-git clone github-analitik:ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
+sudo mkdir -p /var/www/analitik-edukia && sudo chown "$USER": /var/www/analitik-edukia
+git clone github-analitik:ulungmurdiantoro/analitik-edukia.git /var/www/analitik-edukia
 ```
 
 **Cara B — tanpa GitHub.** Di laptop (folder repo): `git archive -o analitik-edukia.tar.gz HEAD`, salin ke server
 (`scp analitik-edukia.tar.gz user@server:/tmp/`), lalu di server:
 
 ```bash
-sudo mkdir -p /srv/analitik-edukia && sudo chown "$USER": /srv/analitik-edukia
-tar -xzf /tmp/analitik-edukia.tar.gz -C /srv/analitik-edukia
+sudo mkdir -p /var/www/analitik-edukia && sudo chown "$USER": /var/www/analitik-edukia
+tar -xzf /tmp/analitik-edukia.tar.gz -C /var/www/analitik-edukia
 ```
 
 ## 3. Buat `.env` produksi
 
 ```bash
-cd /srv/analitik-edukia
+cd /var/www/analitik-edukia
 cp .env.example .env
 chmod 600 .env
 # Semua nilai "ganti-…" diganti string acak 64 karakter (huruf/angka saja):
@@ -155,7 +155,7 @@ Di `nano`, periksa:
 | Kunci | Isi |
 |---|---|
 | `SUPERSET_HTTPS` | `1`. Wajib di belakang nginx HTTPS: cookie sesi hanya lewat HTTPS dan header proxy dibaca |
-| `ANALITIK_EKSPOR_HOST` | path folder ekspor CBT, bawaan `/var/www/cbt.sistemedu.com/storage/app/private/analitik/ekspor` |
+| `ANALITIK_EKSPOR_HOST` | path folder ekspor CBT, bawaan `/var/www/lsp-cbt.sistemedu.com/storage/app/private/analitik/ekspor` |
 | `OLAH_USER` | `10001:33`. Folder ekspor dibuat izin `0750` milik `www-data`, jadi dibaca lewat grup 33 |
 | `SUPERSET_ADMIN_EMAIL` | email admin (boleh dibiarkan) |
 | `SUPERSET_HOST_PORT` / `GUDANG_HOST_PORT` | ganti bila port di langkah 0.4 terpakai |
@@ -168,7 +168,7 @@ kali dibuat, jadi kata sandinya tidak ikut berubah.
 ## 4. Bangun dan jalankan
 
 ```bash
-cd /srv/analitik-edukia
+cd /var/www/analitik-edukia
 sudo docker compose --profile olah build      # image Superset (+psycopg2) & pengolah — beberapa menit
 sudo docker compose up -d
 sudo docker compose ps                         # superset-init: Exited (0); gudang-db, redis, superset: healthy
@@ -180,10 +180,10 @@ curl -fsS http://127.0.0.1:8088/health; echo   # → OK
 ## 5. Ekspor pertama, isi gudang, buat dashboard
 
 ```bash
-sudo -u www-data php /var/www/cbt.sistemedu.com/artisan analitik:ekspor
-sudo ls -l /var/www/cbt.sistemedu.com/storage/app/private/analitik/ekspor/manifest.json
+sudo -u www-data php /var/www/lsp-cbt.sistemedu.com/artisan analitik:ekspor
+sudo ls -l /var/www/lsp-cbt.sistemedu.com/storage/app/private/analitik/ekspor/manifest.json
 
-cd /srv/analitik-edukia
+cd /var/www/analitik-edukia
 sudo docker compose run --rm olah            # → "Selesai: 22 tabel mart + 2 snapshot … → gudang SQL."
 sudo docker compose run --rm olah superset   # → 6 dashboard, "Pemeriksaan query: 48/48 chart berhasil"
 ```
@@ -202,7 +202,7 @@ systemctl is-active nginx apache2
 **nginx** (atau belum ada web server: `sudo apt install -y nginx`):
 
 ```bash
-cd /srv/analitik-edukia
+cd /var/www/analitik-edukia
 sudo cp deploy/nginx/analitik-edukia.sistemedu.com.conf /etc/nginx/sites-available/
 sudo ln -s /etc/nginx/sites-available/analitik-edukia.sistemedu.com.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
@@ -249,7 +249,7 @@ Timer menjalankan ekspor CBT → olah → buang cache hasil query Superset setia
 waktu server. Periksa dulu path PHP dan aplikasi di `deploy/systemd/analitik-edukia-olah.service` (`command -v php`).
 
 ```bash
-cd /srv/analitik-edukia
+cd /var/www/analitik-edukia
 sudo cp deploy/systemd/analitik-edukia-olah.service deploy/systemd/analitik-edukia-olah.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl start analitik-edukia-olah.service          # uji sekarang (±1 menit)
@@ -265,13 +265,13 @@ systemctl list-timers analitik-edukia-olah.timer          # NEXT = besok 02:00 W
 Di laptop: commit lalu push. Di server cukup:
 
 ```bash
-sudo bash /srv/analitik-edukia/deploy/deploy.sh perbarui
+sudo bash /var/www/analitik-edukia/deploy/deploy.sh perbarui
 ```
 
 Bila skrip deploy ikut berubah di commit itu, versi barunya langsung dipakai. Manualnya:
 
 ```bash
-cd /srv/analitik-edukia
+cd /var/www/analitik-edukia
 git pull                                        # Cara B: ekstrak tar baru ke folder ini (.env tetap)
 sudo docker compose --profile olah build
 sudo docker compose up -d
@@ -282,17 +282,30 @@ sudo docker compose run --rm olah superset
 Bila ekspor CBT berubah format (`VERSI_FORMAT` naik), deploy aplikasi CBT dan repo ini bersamaan. Pengolah menolak
 ekspor yang tidak cocok dan menyebut kolom yang kurang.
 
+**Memindah folder instalasi** (mis. dari `/srv/analitik-edukia` lama). Data tidak hilang: nama proyek Docker ditetapkan
+di `docker-compose.yml`, jadi volume gudang & metadata Superset tetap dipakai. Skrip mengenali folder repo dari letaknya
+sendiri, lalu `perbarui` membuat ulang kontainer dan unit systemd dengan path baru:
+
+```bash
+cd /srv/analitik-edukia && sudo docker compose down          # kontainer berhenti; volume tetap
+cd / && sudo mv /srv/analitik-edukia /var/www/analitik-edukia
+sudo git -C /var/www/analitik-edukia pull
+sudo bash /var/www/analitik-edukia/deploy/deploy.sh perbarui
+```
+
+Situs nginx/Apache tidak perlu diubah: isinya hanya meneruskan ke port Superset.
+
 ## 10. Bila server analitik terpisah dari server CBT
 
 - **Server CBT:** `ANALITIK_EKSPOR_TERJADWAL=true` di `.env` CBT (ekspor 02:00 WIB lewat scheduler Laravel). Pastikan
   cron scheduler ada: `sudo crontab -u www-data -l` berisi
-  `* * * * * cd /var/www/cbt.sistemedu.com && php artisan schedule:run >> /dev/null 2>&1`.
+  `* * * * * cd /var/www/lsp-cbt.sistemedu.com && php artisan schedule:run >> /dev/null 2>&1`.
   Buat user SSH khusus baca yang menjadi anggota grup `www-data`.
 - **Server analitik:** `.env` berisi `ANALITIK_EKSPOR_HOST=/srv/analitik-ekspor` dan `OLAH_USER=10001:10001`. Di
   berkas service, ganti langkah 1 (ekspor) dengan salinan via rsync, lalu ubah `OnCalendar` di timer ke `02:30:00`
   supaya ekspor sudah selesai:
   ```ini
-  ExecStart=/usr/bin/rsync -a --delete --chmod=D755,F644 -e "ssh -i /root/.ssh/cbt_ekspor" baca@cbt.sistemedu.com:/var/www/cbt.sistemedu.com/storage/app/private/analitik/ekspor/ /srv/analitik-ekspor/
+  ExecStart=/usr/bin/rsync -a --delete --chmod=D755,F644 -e "ssh -i /root/.ssh/cbt_ekspor" baca@lsp-cbt.sistemedu.com:/var/www/lsp-cbt.sistemedu.com/storage/app/private/analitik/ekspor/ /srv/analitik-ekspor/
   ```
   (`sudo apt install -y rsync` di kedua server; kunci SSH `/root/.ssh/cbt_ekspor` dibuat dengan
   `sudo ssh-keygen -t ed25519 -N "" -f /root/.ssh/cbt_ekspor` lalu didaftarkan di `~baca/.ssh/authorized_keys` server
@@ -305,7 +318,7 @@ ekspor yang tidak cocok dan menyebut kolom yang kurang.
 - **Metadata Superset** (akun, peran, chart buatan sendiri), mis. harian lewat cron root:
   ```bash
   sudo mkdir -p /var/backups/analitik-edukia
-  cd /srv/analitik-edukia && sudo docker compose exec -T gudang-db pg_dump -U postgres -Fc superset | sudo tee /var/backups/analitik-edukia/superset-$(date +%F).dump > /dev/null
+  cd /var/www/analitik-edukia && sudo docker compose exec -T gudang-db pg_dump -U postgres -Fc superset | sudo tee /var/backups/analitik-edukia/superset-$(date +%F).dump > /dev/null
   ```
 - **Gudang** tidak perlu dicadangkan. Isinya dibangun ulang dari ekspor CBT; hanya riwayat `snap_*` (tren harian) yang
   hilang bila volume dihapus.

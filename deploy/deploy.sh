@@ -3,37 +3,44 @@
 # Langkah yang sama dijelaskan satu per satu di docs/deploy-debian-13.md.
 #
 #   sudo apt install -y git
-#   sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /srv/analitik-edukia
-#   sudo bash /srv/analitik-edukia/deploy/deploy.sh pasang      # pertama kali; aman diulang
-#   sudo bash /srv/analitik-edukia/deploy/deploy.sh perbarui    # setelah ada commit baru di GitHub
-#   sudo bash /srv/analitik-edukia/deploy/deploy.sh https       # hanya web server + sertifikat (mis. DNS baru aktif)
-#   sudo bash /srv/analitik-edukia/deploy/deploy.sh status
+#   sudo git clone https://github.com/ulungmurdiantoro/analitik-edukia.git /var/www/analitik-edukia
+#   sudo bash /var/www/analitik-edukia/deploy/deploy.sh pasang      # pertama kali; aman diulang
+#   sudo bash /var/www/analitik-edukia/deploy/deploy.sh perbarui    # setelah ada commit baru di GitHub
+#   sudo bash /var/www/analitik-edukia/deploy/deploy.sh https       # hanya web server + sertifikat (mis. DNS baru aktif)
+#   sudo bash /var/www/analitik-edukia/deploy/deploy.sh status
 #
 # Opsi:  --domain NAMA      bawaan analitik-edukia.sistemedu.com
 #        --email ALAMAT     email Let's Encrypt (tanpa ini certbot menanyakannya)
-#        --cbt FOLDER       aplikasi CBT di server ini, bawaan /var/www/cbt.sistemedu.com; cukup diberi saat
+#        --cbt FOLDER       aplikasi CBT di server ini, bawaan /var/www/lsp-cbt.sistemedu.com; cukup diberi saat
 #                           pasang — perintah berikutnya membacanya dari .env (ANALITIK_EKSPOR_HOST)
 #        --tanpa-https      lewati web server & sertifikat (pasang sendiri / DNS belum siap)
 # Variabel lingkungan (jarang perlu): APP_DIR, REPO_URL, BRANCH, WEB_USER, SUPERSET_HOST_PORT, GUDANG_HOST_PORT.
 #
 # Skrip ini tidak pernah mencetak isi .env. Kata sandi admin Superset dilihat dengan:
-#   sudo grep ^SUPERSET_ADMIN_PASSWORD= /srv/analitik-edukia/.env
+#   sudo grep ^SUPERSET_ADMIN_PASSWORD= /var/www/analitik-edukia/.env
 
 set -Eeuo pipefail
 
+SKRIP=$(readlink -f "${BASH_SOURCE[0]}")
+# Dijalankan dari dalam klon repo (…/deploy/deploy.sh) → folder klon itulah APP_DIR, di mana pun letaknya.
+# Skrip yang diunduh terpisah → APP_DIR bawaan (repo diklon ke sana).
+AKAR_SKRIP=$(dirname "$(dirname "$SKRIP")")
+if [[ -z ${APP_DIR:-} && -f $AKAR_SKRIP/docker-compose.yml && -f $AKAR_SKRIP/deploy/deploy.sh ]]; then
+    APP_DIR=$AKAR_SKRIP
+fi
+
 DOMAIN=${DOMAIN:-analitik-edukia.sistemedu.com}
-APP_DIR=${APP_DIR:-/srv/analitik-edukia}
+APP_DIR=${APP_DIR:-/var/www/analitik-edukia}
 REPO_URL=${REPO_URL:-https://github.com/ulungmurdiantoro/analitik-edukia.git}
 BRANCH=${BRANCH:-master}
 CBT_DIBERI=${CBT_DIR:+1}            # --cbt / CBT_DIR diberi → jangan diganti folder yang tercatat di .env
-CBT_DIR=${CBT_DIR:-/var/www/cbt.sistemedu.com}
+CBT_DIR=${CBT_DIR:-/var/www/lsp-cbt.sistemedu.com}
 SUFIKS_EKSPOR=/storage/app/private/analitik/ekspor
 WEB_USER=${WEB_USER:-www-data}
 EMAIL=${EMAIL:-}
 TANPA_HTTPS=${TANPA_HTTPS:-0}
 
 UNIT=analitik-edukia-olah
-SKRIP=$(readlink -f "${BASH_SOURCE[0]}")
 SKRIP_SIDIK=$(sha256sum "$SKRIP" | cut -d' ' -f1)
 ARGS=("$@")
 HTTPS_TERTUNDA=0
@@ -264,8 +271,8 @@ pasang_jadwal() {
     php=$(command -v php)
     docker=$(command -v docker)
     runuser_bin=$(command -v runuser)
-    sed -e "s|/srv/analitik-edukia|$APP_DIR|g" \
-        -e "s|/var/www/cbt.sistemedu.com|$CBT_DIR|g" \
+    sed -e "s|/var/www/analitik-edukia|$APP_DIR|g" \
+        -e "s|/var/www/lsp-cbt.sistemedu.com|$CBT_DIR|g" \
         -e "s|/usr/sbin/runuser -u www-data|$runuser_bin -u $WEB_USER|" \
         -e "s|/usr/bin/php|$php|" \
         -e "s|/usr/bin/docker|$docker|g" \
