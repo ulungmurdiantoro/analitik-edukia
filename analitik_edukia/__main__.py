@@ -56,6 +56,11 @@ def olah(eks: Ekspor, arsip: list[Ekspor] | None = None) -> tuple[dict[str, pd.D
         mart.update(hasil)
         ringkas = ", ".join(f"{k} {len(v)}" for k, v in hasil.items())
         print(f"  {nama:<26} {time.perf_counter() - mulai:5.1f} dtk  ({ringkas})", flush=True)
+    if arsip:
+        # Sertifikat lama (arsip --sertifikat) hanya ke Resertifikasi; modul Prediksi lain tetap dari CBT saja.
+        sebelum = len(mart["mart_resertifikasi"])
+        mart["mart_resertifikasi"] = prediksi.tambah_sertifikat_lama(mart["mart_resertifikasi"], gabungan)
+        print(f"  {'+ sertifikat lama':<26}            (mart_resertifikasi +{len(mart['mart_resertifikasi']) - sebelum})", flush=True)
     return mart, snapshot
 
 

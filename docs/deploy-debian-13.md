@@ -313,11 +313,13 @@ Situs nginx/Apache tidak perlu diubah: isinya hanya meneruskan ke port Superset.
 
 ## 10a. Arsip CBT Edukia lama (opsional, sekali)
 
-Data sistem CBT lama (Jan 2025 – Apr 2026) masuk ke dashboard *Mutu Soal PG* dan *Integritas* lewat folder arsip yang
+Data sistem CBT lama (Jan 2025 – Apr 2026) masuk ke dashboard *Mutu Soal PG* dan *Integritas* (sertifikat 2024–2025 ke
+*Resertifikasi*) lewat folder arsip yang
 dibuat sekali di komputer yang memegang dump lama (bukan dari database produksi):
 
 1. Di repo CBT: pulihkan dump ke MySQL lokal (`arsip_edukia_1/2/3`), lalu
-   `php artisan analitik:ekspor-arsip 1=arsip_edukia_1 2=arsip_edukia_2 3=arsip_edukia_3 --folder=…/arsip`.
+   `php artisan analitik:ekspor-arsip 1=arsip_edukia_1 2=arsip_edukia_2 3=arsip_edukia_3 --sertifikat=arsip_sertifikat --folder=…/arsip`
+   (`--sertifikat` = dump `verifikasi-sertifikat` → sertifikat 2024–2025 ke dashboard Resertifikasi; boleh dilewati).
 2. Salin folder itu ke server, mis. `/srv/analitik-arsip`, dapat dibaca `OLAH_USER`:
    ```bash
    sudo mkdir -p /srv/analitik-arsip

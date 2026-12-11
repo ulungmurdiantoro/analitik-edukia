@@ -74,7 +74,7 @@ salinan database lokal, **bukan** dari database produksi:
 
 ```bash
 # di repo CBT, setelah dump lama dipulihkan ke MySQL lokal sebagai arsip_edukia_1/2/3
-php artisan analitik:ekspor-arsip 1=arsip_edukia_1 2=arsip_edukia_2 3=arsip_edukia_3 --folder=/path/arsip
+php artisan analitik:ekspor-arsip 1=arsip_edukia_1 2=arsip_edukia_2 3=arsip_edukia_3 --sertifikat=arsip_sertifikat --folder=/path/arsip
 python -m analitik_edukia jalankan --ekspor … --arsip /path/arsip --gudang …
 ```
 
@@ -86,6 +86,10 @@ python -m analitik_edukia jalankan --ekspor … --arsip /path/arsip --gudang …
   durasi tetap dari CBT saja (durasi ujian lama pun berbeda, mis. LI ISO 17025: 100 vs 120 menit).
 - Dimensi (skema, ujian, soal) memakai versi CBT bila ID-nya sama; ujian yang hanya ada di arsip (mis. LI SPMI lama,
   ujian 7/8) ikut dari arsip.
+- **Sertifikat lama** (`--sertifikat`: database `verifikasi-sertifikat`, 104 sertifikat Apr 2024 – Jul 2025) → berkas
+  `sertifikat_lama.csv` (skema, batch, No. Sertifikat, terbit, berlaku sampai; tanpa nama/gelar/No. SK) → ditambahkan ke
+  `mart_resertifikasi` dengan `sumber` = "Sertifikat lama (2024–2025)". Tidak tertaut ke peserta/permohonan, jadi dikenali
+  lewat No. Sertifikat dan "sudah daftar ulang" selalu 0. Tanggal tanpa hari ("April 2024") = tanggal 1.
 - Mart Integritas punya kolom `sumber` (`CBT`, `Arsip (sistem lama)`, `CBT + arsip` untuk pasangan lintas sistem) dan
   filter *Sumber data* di dashboard.
 

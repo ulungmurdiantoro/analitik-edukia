@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .muat import Ekspor
+from .muat import SUMBER_CBT, SUMBER_SERTIFIKAT_LAMA, Ekspor
 from .statistik import auc, auc_validasi_silang, holt_teredam, korelasi, logistik_ridge, prediksi_logistik, spearman
 
 PENDIDIKAN = {"SD": 1, "SMP": 2, "SMA": 3, "D3": 4, "S1": 5, "S2": 6, "S3": 7}
@@ -187,18 +187,52 @@ def resertifikasi(eks: Ekspor) -> pd.DataFrame:
     skema = eks["skema"][["skema_id", "kode", "judul"]].rename(columns={"kode": "skema", "judul": "skema_judul"})
     df = df.merge(skema, on="skema_id", how="left")
 
-    hari_ini = pd.Timestamp(eks.dibuat_pada).normalize()
-    df["sisa_hari"] = (df["berlaku_sampai"].dt.normalize() - hari_ini).dt.days
-    df["bulan_kedaluwarsa"] = df["berlaku_sampai"].dt.to_period("M").dt.to_timestamp()
-    df["kategori"] = pd.cut(df["sisa_hari"], [-10**6, -1, 90, 180, 365, 10**6],
-                            labels=["Sudah kedaluwarsa", "≤ 3 bulan", "3–6 bulan", "6–12 bulan", "> 12 bulan"]).astype(str)
+    df = _masa_berlaku(df, pd.Timestamp(eks.dibuat_pada).normalize())
 
     # Sudah mendaftar ulang: permohonan skema yang sama oleh pemohon yang sama setelah sertifikat terbit.
     ulang = eks["permohonan"][["pemohon_id", "skema_id", "dibuat_pada"]].dropna(subset=["pemohon_id"])
     gabung = df[["peserta_id", "pemohon_id", "skema_id", "sk_terkirim_pada"]].merge(ulang, on=["pemohon_id", "skema_id"], how="inner")
     sudah = set(gabung.loc[gabung["dibuat_pada"] > gabung["sk_terkirim_pada"], "peserta_id"])
     df["sudah_daftar_ulang"] = df["peserta_id"].isin(sudah).astype(int)
+    df["no_sertifikat"] = None          # CBT: dikenali lewat No. Peserta; sertifikat lama lewat No. Sertifikat
+    df["sumber"] = SUMBER_CBT
     return df.drop(columns=["skema_id", "pemohon_id"]).sort_values("berlaku_sampai")
+
+
+def _masa_berlaku(df: pd.DataFrame, hari_ini: pd.Timestamp) -> pd.DataFrame:
+    df = df.copy()
+    df["sisa_hari"] = (df["berlaku_sampai"].dt.normalize() - hari_ini).dt.days
+    df["bulan_kedaluwarsa"] = df["berlaku_sampai"].dt.to_period("M").dt.to_timestamp()
+    df["kategori"] = pd.cut(df["sisa_hari"], [-10**6, -1, 90, 180, 365, 10**6],
+                            labels=["Sudah kedaluwarsa", "≤ 3 bulan", "3–6 bulan", "6–12 bulan", "> 12 bulan"]).astype(str)
+    return df
+
+
+def tambah_sertifikat_lama(mart: pd.DataFrame, eks) -> pd.DataFrame:
+    """mart_resertifikasi + sertifikat sistem lama dari arsip (EksporGabungan.sertifikat_lama). Tidak tertaut ke peserta
+    atau permohonan, jadi `sudah_daftar_ulang` tidak bisa dideteksi (selalu 0) dan baris dikenali lewat No. Sertifikat."""
+    lama = eks.sertifikat_lama().dropna(subset=["berlaku_sampai"])
+    if lama.empty:
+        return mart
+    mart = mart.copy()
+    skema = eks["skema"][["skema_id", "kode", "judul"]].rename(columns={"kode": "skema", "judul": "skema_judul"})
+    lama = lama.merge(skema, on="skema_id", how="left")
+    lama = _masa_berlaku(lama, pd.Timestamp(eks.dibuat_pada).normalize())
+    lama = lama.rename(columns={"terbit_pada": "sk_terkirim_pada"}).assign(sudah_daftar_ulang=0, sumber=SUMBER_SERTIFIKAT_LAMA)
+    lama = lama.reindex(columns=mart.columns)
+    # Kolom yang kosong seluruhnya (no_peserta di sertifikat lama, no_sertifikat di CBT) disamakan tipenya dulu supaya
+    # concat tidak bergantung pada aturan dtype kolom kosong pandas (FutureWarning).
+    for kolom in mart.columns:
+        kosong_lama, kosong_cbt = lama[kolom].isna().all(), mart[kolom].isna().all()
+        if kosong_lama or kosong_cbt:
+            tipe = mart[kolom].dtype if kosong_lama and not kosong_cbt else lama[kolom].dtype if kosong_cbt and not kosong_lama else object
+            sasaran = lama if kosong_lama else mart
+            try:
+                sasaran[kolom] = sasaran[kolom].astype(tipe)
+            except (TypeError, ValueError):
+                sasaran[kolom] = sasaran[kolom].astype(object)
+    gabung = pd.concat([b for b in (mart, lama) if not b.empty], ignore_index=True)
+    return gabung.sort_values("berlaku_sampai", kind="stable").reset_index(drop=True)
 
 
 def _bulat(x: float, n: int = 3):

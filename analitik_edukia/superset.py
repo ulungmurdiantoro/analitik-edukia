@@ -307,7 +307,8 @@ DASHBOARD = [
     ]),
     ("Prediksi & Resertifikasi", "analitik-prediksi", [
         [("md", "### Prediksi & Resertifikasi\n**Resertifikasi**: sertifikat yang akan habis masa berlakunya (peluang pendaftaran "
-                "ulang). **Ramalan permohonan**: Holt teredam, pita 80%. **Validitas FR.APL.03**: apakah skor kelayakan awal "
+                "ulang). Sertifikat lama 2024–2025 (sebelum sistem CBT, bila arsip dimuat) dikenali lewat No. Sertifikat, tanpa "
+                "nama; tanggal tanpa hari dianggap tanggal 1, dan pendaftaran ulangnya tidak bisa terdeteksi. **Ramalan permohonan**: Holt teredam, pita 80%. **Validitas FR.APL.03**: apakah skor kelayakan awal "
                 "memprediksi kelulusan (rentang terbatas karena hanya pemohon layak yang diuji). **Model risiko**: indikatif, "
                 "hanya dipakai bila AUC validasi silang ≥ 0,65 — jangan dipakai untuk menolak peserta.", 12, 18)],
         [("chart", "Sertifikat habis ≤ 3 bulan", "mart_resertifikasi", angka(JUMLAH, ["kategori = '≤ 3 bulan'"]), 3, 22),
@@ -317,7 +318,8 @@ DASHBOARD = [
          ("chart", "Status model risiko", "mart_model_risiko", tabel(["n_latih", "n_tidak_lulus", "auc_validasi_silang", "status"]), 3, 22)],
         [("chart", "Sertifikat habis per bulan", "mart_resertifikasi", batang("bulan_kedaluwarsa", [JUMLAH], ["skema"], tumpuk=True, waktu=True), 12, 50)],
         [("chart", "Daftar calon resertifikasi (≤ 12 bulan)", "mart_resertifikasi",
-          tabel(["no_peserta", "institusi", "skema", "berlaku_sampai", "sisa_hari", "kategori", "sudah_daftar_ulang"],
+          tabel(["sumber", "no_peserta", "no_sertifikat", "institusi", "skema", "berlaku_sampai", "sisa_hari", "kategori",
+                 "sudah_daftar_ulang"],
                 [("berlaku_sampai", True)], ["sisa_hari <= 365"]), 12, 50)],
         [("chart", "Permohonan per bulan: aktual & ramalan", "mart_permohonan_bulanan",
           garis("bulan", [M("SUM(jumlah)", "Permohonan")], ["jenis"], ["skema = 'Semua'"], waktu=True), 12, 50)],

@@ -16,6 +16,7 @@ KOLOM_TEKS = {
     "kelompok_usia", "nama", "peran", "tipe", "versi_paket", "cuplikan", "keputusan", "status", "tujuan_asesmen",
     "konteks_asesmen", "rekomendasi_asesor", "materai_status", "revisi", "kriteria", "label", "lokasi",
     "kesimpulan_awal", "kesimpulan_ulang", "kesimpulan_akhir", "hasil_pemantauan", "sidik", "kunci_sidik",
+    "no_sertifikat",
 }
 KOLOM_WAKTU_LAIN = {"mulai", "selesai", "berlaku_sampai"}
 
@@ -83,6 +84,10 @@ class Ekspor:
 SUMBER_CBT = "CBT"
 SUMBER_ARSIP = "Arsip (sistem lama)"
 SUMBER_CAMPURAN = "CBT + arsip"
+SUMBER_SERTIFIKAT_LAMA = "Sertifikat lama (2024–2025)"
+
+# Berkas tambahan arsip (analitik:ekspor-arsip --sertifikat); arsip lama tanpa berkas ini = kosong.
+KOLOM_SERTIFIKAT_LAMA = ["sertifikat_id", "no_sertifikat", "skema_id", "batch", "terbit_pada", "berlaku_sampai"]
 
 # Dimensi bersama: ID sama di arsip & CBT (bank soal sistem sekarang berasal dari database lama) → versi CBT dipakai,
 # arsip hanya menambah ID yang sudah tidak ada di CBT (mis. ujian lama yang dihapus).
@@ -130,6 +135,17 @@ class EksporGabungan:
 
     def __contains__(self, nama: str) -> bool:
         return nama in self.utama
+
+    def sertifikat_lama(self) -> pd.DataFrame:
+        """Sertifikat sistem lama (database verifikasi-sertifikat, tanpa nama & tanpa tautan ke peserta)."""
+        bagian = [a["sertifikat_lama"] for a in self.arsip if "sertifikat_lama" in a]
+        bagian = [b for b in bagian if not b.empty]
+        if not bagian:
+            return pd.DataFrame(columns=KOLOM_SERTIFIKAT_LAMA)
+        hilang = [k for k in KOLOM_SERTIFIKAT_LAMA if any(k not in b.columns for b in bagian)]
+        if hilang:
+            raise EksporTidakValid(f"sertifikat_lama.csv arsip tanpa kolom {', '.join(hilang)}.")
+        return pd.concat(bagian, ignore_index=True).drop_duplicates("no_sertifikat").reset_index(drop=True)
 
     def sumber(self, sesi_id: pd.Series) -> pd.Series:
         """Label sumber per baris dari sesi_id."""

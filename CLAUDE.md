@@ -14,7 +14,9 @@ sebelahnya). Panduan pemakaian: `README.md`.
   folder ekspor berformat sama, manifest `"jenis": "arsip"`, ID sesi/peserta digeser (n × 1.000.000). `muat.EksporGabungan`
   menggabungkannya; `MODUL` di `__main__.py` menandai modul yang memakainya (Psikometri PG & Integritas saja — arsip tanpa
   permohonan/keputusan/asesor). Mart modul itu diberi kolom `sumber` (`beri_sumber`). Modul baru yang membaca arsip → mart-nya
-  harus tetap benar tanpa kolom keputusan/asesor.
+  harus tetap benar tanpa kolom keputusan/asesor. Berkas tambahan arsip `sertifikat_lama.csv` (sertifikat 2024–2025, tanpa nama;
+  `muat.KOLOM_SERTIFIKAT_LAMA`, `EksporGabungan.sertifikat_lama()`) hanya ditambahkan ke `mart_resertifikasi`
+  (`prediksi.tambah_sertifikat_lama`, setelah semua modul).
 - Data pribadi (NIK, email, HP, alamat, tanggal lahir, teks esai, catatan bebas) tidak boleh masuk gudang. Butuh
   kolom baru dari aplikasi → tambahkan di ekspor CBT, bukan membaca database aplikasi dari sini.
 

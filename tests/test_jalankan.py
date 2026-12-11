@@ -13,7 +13,7 @@ import pandas as pd
 from analitik_edukia import gudang
 from analitik_edukia.__main__ import main, olah
 from analitik_edukia.kontrak import KOLOM_EKSPOR
-from analitik_edukia.muat import Ekspor, EksporTidakValid
+from analitik_edukia.muat import KOLOM_SERTIFIKAT_LAMA, SUMBER_SERTIFIKAT_LAMA, Ekspor, EksporTidakValid
 
 # Harus sama dengan kolom di App\Services\Analitik\EksporAnalitikService.
 KOLOM = KOLOM_EKSPOR
@@ -265,13 +265,15 @@ def data_arsip(cbt: dict[str, list[dict]]) -> dict[str, list[dict]]:
 class ArsipTest(unittest.TestCase):
     """--arsip: ekspor CBT Edukia lama ikut ke Psikometri PG & Integritas saja."""
 
-    def siapkan(self, tmp: Path, arsip_data=None, **manifest_arsip):
+    def siapkan(self, tmp: Path, arsip_data=None, sertifikat=None, **manifest_arsip):
         cbt = data_sintetis()
         (tmp / "ekspor").mkdir()
         (tmp / "arsip").mkdir()
         tulis_ekspor(tmp / "ekspor", cbt)
         tulis_ekspor(tmp / "arsip", arsip_data(cbt) if arsip_data else data_arsip(cbt), dibuat="2026-12-11 10:00:00",
                      **({"jenis": "arsip"} | manifest_arsip))
+        if sertifikat is not None:
+            pd.DataFrame(sertifikat, columns=KOLOM_SERTIFIKAT_LAMA).to_csv(tmp / "arsip" / "sertifikat_lama.csv", index=False)
         return Ekspor(tmp / "ekspor"), Ekspor(tmp / "arsip")
 
     def test_arsip_menambah_psikometri_dan_integritas_saja(self):
@@ -297,6 +299,32 @@ class ArsipTest(unittest.TestCase):
             self.assertEqual(len(lintas), 2)                                # peserta CBT 1 & 2 mirip peserta arsip 1
             self.assertEqual(set(lintas["peserta_b"]) | set(lintas["peserta_a"]), {1, 2, 1_000_001})
             self.assertEqual(set(tanpa["mart_waktu_ujian"]["sumber"]), {"CBT"})   # kolom tetap ada tanpa arsip
+
+    def test_sertifikat_lama_masuk_resertifikasi(self):
+        sertifikat = [
+            # Ekspor CBT dibuat 2026-12-01: April 2027 = 121 hari lagi → 3–6 bulan.
+            {"sertifikat_id": 1, "no_sertifikat": "001-0001-04-2024-00001", "skema_id": 1, "batch": 1,
+             "terbit_pada": "2024-04-01 00:00:00", "berlaku_sampai": "2027-04-01 00:00:00"},
+            {"sertifikat_id": 2, "no_sertifikat": "004-003-06-2025-00001", "skema_id": 1, "batch": 3,
+             "terbit_pada": "2025-06-30 00:00:00", "berlaku_sampai": "2028-06-30 00:00:00"},
+            {"sertifikat_id": 3, "no_sertifikat": "999", "skema_id": None, "batch": 1, "terbit_pada": None, "berlaku_sampai": None},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            eks, arsip = self.siapkan(Path(tmp), sertifikat=sertifikat)
+            tanpa, _ = olah(eks)
+            mart, _ = olah(eks, [arsip])
+
+        r = mart["mart_resertifikasi"]
+        lama = r[r["sumber"] == SUMBER_SERTIFIKAT_LAMA].set_index("no_sertifikat")
+        self.assertEqual(list(lama.index), ["001-0001-04-2024-00001", "004-003-06-2025-00001"])    # tanpa tanggal: dilewati
+        self.assertEqual(lama.loc["001-0001-04-2024-00001", "kategori"], "3–6 bulan")
+        self.assertEqual(lama.loc["001-0001-04-2024-00001", "sisa_hari"], 121)
+        self.assertEqual(lama.loc["004-003-06-2025-00001", "skema"], "HSE")
+        self.assertEqual(int(lama["sudah_daftar_ulang"].sum()), 0)
+        self.assertTrue(lama["no_peserta"].isna().all())
+        self.assertEqual(len(r), len(tanpa["mart_resertifikasi"]) + 2)
+        self.assertEqual(set(tanpa["mart_resertifikasi"]["sumber"]), {"CBT"})
+        self.assertTrue(r["berlaku_sampai"].is_monotonic_increasing)
 
     def test_id_arsip_bentrok_ditolak(self):
         def bentrok(cbt):
