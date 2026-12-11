@@ -156,6 +156,22 @@ class JalankanTest(unittest.TestCase):
             with closing(sqlite3.connect(tmp / "gudang.db")) as con:
                 self.assertEqual(con.execute("SELECT COUNT(DISTINCT tanggal_snapshot) FROM snap_hasil").fetchone()[0], 2)
 
+    def test_kolom_baru_di_tabel_tambah_gudang_lama(self):
+        """Gudang dari versi sebelumnya: _pemuatan & snap_* sudah ada tanpa kolom baru → kolom ditambahkan, bukan gagal."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            db = tmp / "gudang.db"
+            with closing(sqlite3.connect(db)) as con:
+                con.execute('CREATE TABLE "_pemuatan" (versi_pengolah TEXT, dimuat_pada TIMESTAMP)')
+                con.execute('CREATE TABLE "snap_uji" (a INTEGER, tanggal_snapshot TIMESTAMP)')
+                con.commit()
+            snap = {"snap_uji": pd.DataFrame({"a": [1], "b": ["x"]})}
+            gudang.simpan({}, snap, pd.Timestamp("2026-12-11"), url_gudang=f"sqlite:///{db}",
+                          info={"versi_pengolah": "x", "jumlah_arsip": 1})
+            with closing(sqlite3.connect(db)) as con:
+                self.assertEqual(con.execute("SELECT jumlah_arsip FROM _pemuatan").fetchone()[0], 1)
+                self.assertEqual(con.execute("SELECT b FROM snap_uji").fetchone()[0], "x")
+
     def test_ekspor_kosong_tidak_membuat_pipeline_gagal(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)

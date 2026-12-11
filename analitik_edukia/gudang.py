@@ -59,7 +59,9 @@ def _tulis_sqlite(path: str, mart, snap, tanggal, pemuatan) -> None:
             ada = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (nama,)).fetchone()
             if ada:
                 con.execute(f'DELETE FROM "{nama}" WHERE tanggal_snapshot = ?', (str(tanggal),))
+            _lengkapi_kolom_sqlite(con, nama, df)
             _untuk_sql(df).to_sql(nama, con, if_exists="append", index=False)
+        _lengkapi_kolom_sqlite(con, "_pemuatan", pemuatan)
         pemuatan.to_sql("_pemuatan", con, if_exists="append", index=False)
         con.commit()
 
@@ -74,9 +76,45 @@ def _tulis_sqlalchemy(url: str, mart, snap, tanggal, pemuatan) -> None:
         for nama, df in snap.items():
             if sa.inspect(con).has_table(nama):
                 con.execute(sa.text(f'DELETE FROM "{nama}" WHERE tanggal_snapshot = :t'), {"t": tanggal.to_pydatetime()})
+            _lengkapi_kolom_sqlalchemy(con, nama, df)
             _untuk_sql(df).to_sql(nama, con, if_exists="append", index=False, chunksize=2000)
+        _lengkapi_kolom_sqlalchemy(con, "_pemuatan", pemuatan)
         pemuatan.to_sql("_pemuatan", con, if_exists="append", index=False)
     mesin.dispose()
+
+
+# Tabel yang ditambah (snap_*, _pemuatan) tidak dibuat ulang, jadi kolom baru (mis. `jumlah_arsip` di _pemuatan) harus
+# ditambahkan ke tabel lama dulu — tanpa ini Postgres menolak INSERT ("column … does not exist") dan pemuatan batal.
+def _tipe_sql(seri: pd.Series, postgres: bool) -> str:
+    if pd.api.types.is_bool_dtype(seri) or pd.api.types.is_integer_dtype(seri):
+        return "BIGINT" if postgres else "INTEGER"
+    if pd.api.types.is_float_dtype(seri):
+        return "DOUBLE PRECISION" if postgres else "REAL"
+    if pd.api.types.is_datetime64_any_dtype(seri):
+        return "TIMESTAMP"
+    return "TEXT"
+
+
+def _lengkapi_kolom_sqlite(con, nama: str, df: pd.DataFrame) -> None:
+    ada = {r[1] for r in con.execute(f'PRAGMA table_info("{nama}")')}
+    if not ada:
+        return
+    for kolom in df.columns:
+        if kolom not in ada:
+            con.execute(f'ALTER TABLE "{nama}" ADD COLUMN "{kolom}" {_tipe_sql(df[kolom], False)}')
+
+
+def _lengkapi_kolom_sqlalchemy(con, nama: str, df: pd.DataFrame) -> None:
+    import sqlalchemy as sa
+
+    inspektor = sa.inspect(con)
+    if not inspektor.has_table(nama):
+        return
+    ada = {k["name"] for k in inspektor.get_columns(nama)}
+    postgres = con.dialect.name == "postgresql"
+    for kolom in df.columns:
+        if kolom not in ada:
+            con.execute(sa.text(f'ALTER TABLE "{nama}" ADD COLUMN "{kolom}" {_tipe_sql(df[kolom], postgres)}'))
 
 
 def _untuk_sql(df: pd.DataFrame) -> pd.DataFrame:
