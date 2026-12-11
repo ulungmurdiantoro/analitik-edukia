@@ -10,6 +10,11 @@ sebelahnya). Panduan pemakaian: `README.md`.
 - Kontrak = `analitik_edukia/kontrak.py` (`VERSI_FORMAT`, `MINHASH_VERSI`, `KOLOM_EKSPOR`). Sisi CBT:
   `EksporAnalitikService::VERSI_FORMAT`, `MinHash::VERSI`, konstanta `KOLOM` di `tests/Feature/AnalitikEksporTest.php`.
   Ganti nama/hapus kolom → naikkan versi di kedua repo. Kolom baru → aman.
+- **Arsip CBT lama** (`php artisan analitik:ekspor-arsip`, `--arsip` / env `ANALITIK_ARSIP` / `.env` `ANALITIK_ARSIP_HOST`):
+  folder ekspor berformat sama, manifest `"jenis": "arsip"`, ID sesi/peserta digeser (n × 1.000.000). `muat.EksporGabungan`
+  menggabungkannya; `MODUL` di `__main__.py` menandai modul yang memakainya (Psikometri PG & Integritas saja — arsip tanpa
+  permohonan/keputusan/asesor). Mart modul itu diberi kolom `sumber` (`beri_sumber`). Modul baru yang membaca arsip → mart-nya
+  harus tetap benar tanpa kolom keputusan/asesor.
 - Data pribadi (NIK, email, HP, alamat, tanggal lahir, teks esai, catatan bebas) tidak boleh masuk gudang. Butuh
   kolom baru dari aplikasi → tambahkan di ekspor CBT, bukan membaca database aplikasi dari sini.
 
@@ -17,7 +22,7 @@ sebelahnya). Panduan pemakaian: `README.md`.
 
 | Berkas | Isi |
 |---|---|
-| `analitik_edukia/muat.py` | baca ekspor, cek manifest & kontrak kolom |
+| `analitik_edukia/muat.py` | baca ekspor, cek manifest & kontrak kolom; `EksporGabungan` = ekspor CBT + arsip lama |
 | `analitik_edukia/statistik.py` | statistik dasar (numpy saja): korelasi, AUC, Poisson-binomial, regresi logistik ridge, Holt |
 | `operasional.py`, `psikometri.py`, `integritas.py`, `asesor.py`, `prediksi.py`, `durasi.py` | modul mart; masing-masing `jalankan(eks)` |
 | `analitik_edukia/gudang.py` | tulis mart (diganti) & `snap_*` (per tanggal) ke CSV / SQLite / Postgres |

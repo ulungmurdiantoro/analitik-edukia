@@ -15,27 +15,44 @@ from pathlib import Path
 import pandas as pd
 
 from . import __version__, asesor, durasi, gudang, integritas, operasional, prediksi, psikometri
-from .muat import Ekspor
+from .muat import SUMBER_CAMPURAN, Ekspor, EksporGabungan
 
+# (nama, modul, pakai arsip). Arsip CBT Edukia lama (analitik:ekspor-arsip) hanya berisi peserta, nilai & jawaban PG/Esai —
+# tanpa permohonan, keputusan, asesor, nilai esai — dan durasi ujian lamanya bisa berbeda dari sekarang (ujian 5: 100 → 120
+# menit), jadi hanya dipakai modul yang membaca jawaban: Psikometri PG & Integritas.
 MODUL = [
-    ("Operasional", operasional),
-    ("Psikometri PG", psikometri),
-    ("Integritas ujian", integritas),
-    ("Asesor", asesor),
-    ("Prediksi & resertifikasi", prediksi),
-    ("Validasi durasi ujian", durasi),
+    ("Operasional", operasional, False),
+    ("Psikometri PG", psikometri, True),
+    ("Integritas ujian", integritas, True),
+    ("Asesor", asesor, False),
+    ("Prediksi & resertifikasi", prediksi, False),
+    ("Validasi durasi ujian", durasi, False),
 ]
 
 
-def olah(eks: Ekspor) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
+def beri_sumber(df: pd.DataFrame, gabungan: EksporGabungan) -> pd.DataFrame:
+    """Kolom `sumber` (CBT / Arsip / CBT + arsip) untuk mart berbaris sesi — dipakai tabel & filter dashboard."""
+    if "sesi_id" in df.columns:
+        df = df.assign(sumber=gabungan.sumber(df["sesi_id"]).to_numpy())
+    elif {"sesi_a", "sesi_b"} <= set(df.columns):
+        a = gabungan.sumber(df["sesi_a"]).to_numpy()
+        b = gabungan.sumber(df["sesi_b"]).to_numpy()
+        df = df.assign(sumber=[x if x == y else SUMBER_CAMPURAN for x, y in zip(a, b)])
+    return df
+
+
+def olah(eks: Ekspor, arsip: list[Ekspor] | None = None) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
     mart: dict[str, pd.DataFrame] = {}
     snapshot: dict[str, pd.DataFrame] = {}
-    for nama, modul in MODUL:
+    gabungan = EksporGabungan(eks, arsip or [])
+    for nama, modul, pakai_arsip in MODUL:
         mulai = time.perf_counter()
-        hasil = modul.jalankan(eks)
+        hasil = modul.jalankan(gabungan if pakai_arsip and arsip else eks)
         if isinstance(hasil, tuple):
             hasil, snap = hasil
             snapshot.update(snap)
+        if pakai_arsip:
+            hasil = {k: beri_sumber(v, gabungan) for k, v in hasil.items()}
         mart.update(hasil)
         ringkas = ", ".join(f"{k} {len(v)}" for k, v in hasil.items())
         print(f"  {nama:<26} {time.perf_counter() - mulai:5.1f} dtk  ({ringkas})", flush=True)
@@ -49,13 +66,18 @@ def perintah_jalankan(args: argparse.Namespace) -> int:
     eks = Ekspor(args.ekspor)
     print(f"Ekspor {eks.folder} dibuat {eks.dibuat_pada} ({eks.manifest.get('zona_waktu')})"
           f"{' — dengan nama peserta' if eks.dengan_nama else ''}", flush=True)
-    mart, snapshot = olah(eks)
+    arsip = [Ekspor(f) for f in args.arsip]
+    for a in arsip:
+        print(f"Arsip {a.folder} dibuat {a.dibuat_pada}: {a.manifest.get('tabel', {}).get('sesi', '?')} sesi, "
+              f"{a.manifest.get('tabel', {}).get('peserta', '?')} peserta", flush=True)
+    mart, snapshot = olah(eks, arsip)
     tanggal = pd.Timestamp(args.tanggal) if args.tanggal else eks.dibuat_pada
     gudang.simpan(
         mart, snapshot, tanggal,
         keluaran=Path(args.keluaran) if args.keluaran else None,
         url_gudang=args.gudang,
-        info={"versi_pengolah": __version__, "ekspor_dibuat_pada": eks.dibuat_pada, "dengan_nama": int(eks.dengan_nama)},
+        info={"versi_pengolah": __version__, "ekspor_dibuat_pada": eks.dibuat_pada, "dengan_nama": int(eks.dengan_nama),
+              "jumlah_arsip": len(arsip)},
     )
     tujuan = " dan ".join(t for t in [args.keluaran and f"CSV {args.keluaran}", args.gudang and "gudang SQL"] if t)
     print(f"Selesai: {len(mart)} tabel mart + {len(snapshot)} snapshot ({tanggal:%Y-%m-%d}) → {tujuan}.")
@@ -107,6 +129,10 @@ def main(argv: list[str] | None = None) -> int:
     j = sub.add_parser("jalankan", help="olah ekspor → mart → CSV/gudang")
     j.add_argument("--ekspor", default=os.environ.get("ANALITIK_EKSPOR"), required=os.environ.get("ANALITIK_EKSPOR") is None,
                    help="folder hasil php artisan analitik:ekspor (env ANALITIK_EKSPOR)")
+    j.add_argument("--arsip", action="append",
+                   default=[f for f in os.environ.get("ANALITIK_ARSIP", "").split(os.pathsep) if f],
+                   help="folder hasil php artisan analitik:ekspor-arsip (data CBT lama; boleh diulang; env ANALITIK_ARSIP, "
+                        "dipisah ':' / ';' di Windows) — hanya untuk Psikometri PG & Integritas")
     j.add_argument("--keluaran", default=os.environ.get("ANALITIK_KELUARAN"), help="folder CSV mart & snapshot")
     j.add_argument("--gudang", default=os.environ.get("GUDANG_URL"),
                    help="sqlite:///gudang.db atau URL SQLAlchemy Postgres (env GUDANG_URL)")

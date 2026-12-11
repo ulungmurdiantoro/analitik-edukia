@@ -248,7 +248,8 @@ DASHBOARD = [
         [("md", "### Mutu Soal Pilihan Ganda\n**Kesukaran** = proporsi menjawab benar (0–1). **Daya beda** = korelasi soal dengan "
                 "skor sisa (≥ 0,30 baik; < 0,20 rendah; negatif = curigai kunci). **KR-20** = reliabilitas ujian (≥ 0,80 layak untuk "
                 "keputusan sertifikasi). **IRT a/b** = daya beda & kesukaran model 2PL (n ≥ 30; < 100 indikatif). Ujian dengan < 20 "
-                "peserta: kategori *Sampel kecil* — angka belum stabil. *Terlalu mudah* wajar di ujian kompetensi.", 12, 20)],
+                "peserta: kategori *Sampel kecil* — angka belum stabil. *Terlalu mudah* wajar di ujian kompetensi. Bila arsip CBT "
+                "lama dimuat (`--arsip`), jawaban Jan 2025 – Apr 2026 untuk soal yang sama ikut dihitung.", 12, 20)],
         [("chart", "Soal kategori Revisi", "mart_soal_pg", angka(JUMLAH, ["kategori = 'Revisi'"], "daya beda negatif / pengecoh menarik kelompok atas"), 4, 22),
          ("chart", "Soal kategori Tinjau", "mart_soal_pg", angka(JUMLAH, ["kategori = 'Tinjau'"]), 4, 22),
          ("chart", "Rata-rata KR-20 (ujian ≥ 20 peserta)", "mart_ujian_pg", angka(M("AVG(kr20)", "KR-20"), ["n_peserta >= 20"]), 4, 22)],
@@ -271,20 +272,21 @@ DASHBOARD = [
         [("md", "### Integritas Ujian\n**Indikasi untuk ditinjau, bukan bukti.** Cek dengan konteks (pengawas, Verifikasi TUK, "
                 "rekaman) sebelum tindakan apa pun. *Kemiripan PG*: jawaban salah identik melebihi kebetulan; p Bonferroni "
                 "memperhitungkan banyaknya pasangan di sesi. *Kemiripan esai*: Jaccard shingle 3 kata dari sidik MinHash "
-                "(teks jawaban tidak keluar dari aplikasi); ≥ 0,6 sangat mirip.", 12, 18)],
+                "(teks jawaban tidak keluar dari aplikasi); ≥ 0,6 sangat mirip. *Sumber*: CBT, Arsip (sistem lama, Jan 2025 – Apr "
+                "2026) atau CBT + arsip (pasangan lintas sistem, mis. jawaban baru mirip jawaban lama) — pilih di filter kiri.", 12, 18)],
         [("chart", "Pasangan PG perlu ditinjau", "mart_kemiripan_pg", angka(JUMLAH, ["kategori <> 'Lemah'"]), 4, 22),
          ("chart", "Pasangan esai sangat mirip (≥ 0,6)", "mart_kemiripan_esai", angka(JUMLAH, ["kemiripan >= 0.6"]), 4, 22),
          ("chart", "Esai mirip kunci", "mart_esai_mirip_kunci", angka(JUMLAH), 4, 22)],
         [("chart", "Kemiripan jawaban PG", "mart_kemiripan_pg",
-          tabel(["sesi", "ujian", "no_peserta_a", "no_peserta_b", "salah_bersama", "salah_identik", "harapan_kebetulan",
+          tabel(["sumber", "sesi", "ujian", "no_peserta_a", "no_peserta_b", "salah_bersama", "salah_identik", "harapan_kebetulan",
                  "p_bonferroni", "nilai_a", "nilai_b", "kategori"], [("p_nilai", True)], ["kategori <> 'Lemah'"]), 12, 50)],
         [("chart", "Kemiripan jawaban esai", "mart_kemiripan_esai",
-          tabel(["ujian", "nomor", "no_peserta_a", "no_peserta_b", "sesi_sama", "kemiripan", "jumlah_kata_a", "jumlah_kata_b",
+          tabel(["sumber", "ujian", "nomor", "no_peserta_a", "no_peserta_b", "sesi_sama", "kemiripan", "jumlah_kata_a", "jumlah_kata_b",
                  "skor_a", "skor_b", "kategori"], [("kemiripan", False)]), 7, 50),
          ("chart", "Jawaban esai mirip kunci", "mart_esai_mirip_kunci",
-          tabel(["sesi", "ujian", "nomor", "no_peserta", "kemiripan_dengan_kunci", "jumlah_kata", "skor"], [("kemiripan_dengan_kunci", False)]), 5, 50)],
+          tabel(["sumber", "sesi", "ujian", "nomor", "no_peserta", "kemiripan_dengan_kunci", "jumlah_kata", "skor"], [("kemiripan_dengan_kunci", False)]), 5, 50)],
         [("chart", "Pola waktu pengerjaan yang perlu dicek", "mart_waktu_ujian",
-          tabel(["sesi", "ujian", "no_peserta", "tipe", "menit", "durasi_menit", "median_menit_ujian", "nilai", "persentil_nilai", "catatan"],
+          tabel(["sumber", "sesi", "ujian", "no_peserta", "tipe", "menit", "durasi_menit", "median_menit_ujian", "nilai", "persentil_nilai", "catatan"],
                 [("catatan", False)], ["waktu_nyata = 1", "catatan <> ''", "catatan IS NOT NULL"]), 12, 50)],
     ]),
     ("Penilaian Asesor", "analitik-asesor", [
@@ -356,6 +358,10 @@ DASHBOARD = [
 # Filter native per dashboard (slug → [(nama, tabel target, kolom, kolom filter induk)]). Filter berlaku ke semua chart
 # dashboard lewat nama kolom, jadi kolomnya harus ada di setiap tabel yang dipakai dashboard itu (FilterNativeTest).
 FILTER_NATIVE = {
+    # kolom `sumber` diberi pengolah (beri_sumber di __main__.py) untuk mart modul yang membaca arsip CBT lama
+    "analitik-integritas": [
+        ("Sumber data", "mart_kemiripan_pg", "sumber", []),
+    ],
     "analitik-durasi": [
         ("Skema", "mart_durasi_metode", "skema", []),
         ("Paket", "mart_durasi_metode", "paket", []),

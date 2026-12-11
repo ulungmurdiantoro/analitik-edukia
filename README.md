@@ -67,6 +67,28 @@ python -m analitik_edukia jalankan --ekspor … --gudang postgresql+psycopg2://g
   itu, jadi aman diulang.
 - Tabel `_pemuatan` mencatat setiap pemuatan.
 
+### Arsip CBT Edukia lama (opsional)
+
+Data sistem CBT lama (database `cbt_edukia`, `_2`, `_3`: Jan 2025 – Apr 2026) diekspor sekali oleh aplikasi CBT dari
+salinan database lokal, **bukan** dari database produksi:
+
+```bash
+# di repo CBT, setelah dump lama dipulihkan ke MySQL lokal sebagai arsip_edukia_1/2/3
+php artisan analitik:ekspor-arsip 1=arsip_edukia_1 2=arsip_edukia_2 3=arsip_edukia_3 --folder=/path/arsip
+python -m analitik_edukia jalankan --ekspor … --arsip /path/arsip --gudang …
+```
+
+- Format & kontrak kolom sama dengan ekspor harian; `manifest.json` bertanda `"jenis": "arsip"`. ID sesi/peserta
+  digeser (`nomor sumber × 1.000.000 + id lama`) supaya tidak bentrok dengan CBT — pengolah menolak bila beririsan.
+  Peserta lama **tidak** disatukan dengan peserta CBT (No. Peserta lama dipakai ulang antar-database).
+- Arsip hanya berisi peserta, sesi, nilai & jawaban PG/Esai (tanpa permohonan, wawancara, nilai esai asesor,
+  keputusan, SK/SP), jadi hanya dipakai **Psikometri PG** dan **Integritas**. Operasional, Asesor, Prediksi dan Validasi
+  durasi tetap dari CBT saja (durasi ujian lama pun berbeda, mis. LI ISO 17025: 100 vs 120 menit).
+- Dimensi (skema, ujian, soal) memakai versi CBT bila ID-nya sama; ujian yang hanya ada di arsip (mis. LI SPMI lama,
+  ujian 7/8) ikut dari arsip.
+- Mart Integritas punya kolom `sumber` (`CBT`, `Arsip (sistem lama)`, `CBT + arsip` untuk pasangan lintas sistem) dan
+  filter *Sumber data* di dashboard.
+
 ## 3. Superset dengan Docker
 
 ```bash

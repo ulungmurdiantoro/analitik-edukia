@@ -80,6 +80,62 @@ class Ekspor:
         return (self.folder / f"{nama}.csv").exists()
 
 
+SUMBER_CBT = "CBT"
+SUMBER_ARSIP = "Arsip (sistem lama)"
+SUMBER_CAMPURAN = "CBT + arsip"
+
+# Dimensi bersama: ID sama di arsip & CBT (bank soal sistem sekarang berasal dari database lama) → versi CBT dipakai,
+# arsip hanya menambah ID yang sudah tidak ada di CBT (mis. ujian lama yang dihapus).
+KUNCI_DIMENSI = {"skema": "skema_id", "ujian": "ujian_id", "soal_pg": "soal_id", "soal_esai": "soal_id", "staf": "staf_id"}
+
+
+class EksporGabungan:
+    """Ekspor CBT + satu atau lebih ekspor arsip (`php artisan analitik:ekspor-arsip`: database CBT Edukia lama).
+
+    Antarmukanya sama dengan Ekspor. Tabel fakta = gabungan baris; dimensi = versi CBT, ditambah ID yang hanya ada di
+    arsip. ID sesi & peserta arsip sudah digeser oleh aplikasi (sumber × 1.000.000 + id lama) — diperiksa tidak beririsan.
+    manifest, dibuat_pada & dengan_nama mengikuti ekspor CBT (snapshot harian tetap bertanggal ekspor CBT).
+    """
+
+    def __init__(self, utama: Ekspor, arsip: list[Ekspor]):
+        self.utama = utama
+        self.arsip = arsip
+        self.folder = utama.folder
+        self.manifest = utama.manifest
+        self.dibuat_pada = utama.dibuat_pada
+        self.dengan_nama = utama.dengan_nama
+        self._cache: dict[str, pd.DataFrame] = {}
+        for a in arsip:
+            if a.manifest.get("jenis") != "arsip":
+                raise EksporTidakValid(f"{a.folder} bukan ekspor arsip (manifest tanpa \"jenis\": \"arsip\").")
+        for tabel, kolom in [("sesi", "sesi_id"), ("peserta", "peserta_id")]:
+            semua = [utama[tabel][kolom]] + [a[tabel][kolom] for a in arsip]
+            gabung = pd.concat(semua, ignore_index=True).dropna()
+            if gabung.duplicated().any():
+                contoh = gabung[gabung.duplicated()].head(3).tolist()
+                raise EksporTidakValid(f"{kolom} arsip bentrok dengan ekspor lain (mis. {contoh}) — ID arsip harus digeser.")
+        self.sesi_arsip = set(pd.concat([a["sesi"]["sesi_id"] for a in arsip]).dropna().astype(int)) if arsip else set()
+
+    def __getitem__(self, nama: str) -> pd.DataFrame:
+        if nama not in self._cache:
+            bagian = [self.utama[nama]] + [a[nama] for a in self.arsip if nama in a]
+            bagian = [b for b in bagian if not b.empty] or bagian[:1]
+            df = pd.concat(bagian, ignore_index=True) if len(bagian) > 1 else bagian[0]
+            if nama in KUNCI_DIMENSI:
+                df = df.drop_duplicates(KUNCI_DIMENSI[nama], keep="first").reset_index(drop=True)
+            if not self.dengan_nama and "nama" in df.columns and nama == "peserta":
+                df = df.drop(columns=["nama"])
+            self._cache[nama] = df
+        return self._cache[nama].copy()
+
+    def __contains__(self, nama: str) -> bool:
+        return nama in self.utama
+
+    def sumber(self, sesi_id: pd.Series) -> pd.Series:
+        """Label sumber per baris dari sesi_id."""
+        return pd.Series(sesi_id).map(lambda s: SUMBER_ARSIP if pd.notna(s) and int(s) in self.sesi_arsip else SUMBER_CBT)
+
+
 def baca_csv(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[""])
     for kolom in df.columns:

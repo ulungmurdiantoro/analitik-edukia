@@ -444,6 +444,12 @@ perintah_status() {
     docker compose ps -a
     langkah "Kesehatan Superset"
     if curl -fsS "http://127.0.0.1:$(baca_env SUPERSET_HOST_PORT 8088)/health"; then echo; else awas "Superset tidak menjawab."; fi
+    langkah "Arsip CBT lama"
+    local arsip
+    arsip=$(baca_env ANALITIK_ARSIP_HOST "")
+    if [[ -z $arsip ]]; then info "Tidak dipakai (ANALITIK_ARSIP_HOST kosong)."
+    elif [[ -f $arsip/manifest.json ]]; then info "$arsip ($(stat -c '%U:%G %a' "$arsip"))"
+    else awas "ANALITIK_ARSIP_HOST=$arsip tanpa manifest.json — olah akan gagal; perbaiki path atau kosongkan."; fi
     langkah "Jadwal & proses harian terakhir"
     systemctl list-timers "$UNIT.timer" --no-pager | sed -n 1,2p || true
     journalctl -u "$UNIT.service" -n 15 --no-pager 2> /dev/null || true

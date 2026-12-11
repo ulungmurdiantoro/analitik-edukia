@@ -19,12 +19,12 @@ from analitik_edukia.muat import Ekspor, EksporTidakValid
 KOLOM = KOLOM_EKSPOR
 
 
-def tulis_ekspor(folder: Path, data: dict[str, list[dict]], dibuat="2026-12-01 02:00:00"):
+def tulis_ekspor(folder: Path, data: dict[str, list[dict]], dibuat="2026-12-01 02:00:00", **manifest):
     for nama, kolom in KOLOM.items():
         pd.DataFrame(data.get(nama, []), columns=kolom).to_csv(folder / f"{nama}.csv", index=False)
     (folder / "manifest.json").write_text(json.dumps({
         "versi_format": 1, "minhash_versi": 1, "dibuat_pada": dibuat, "zona_waktu": "Asia/Jakarta",
-        "dengan_nama": False, "tabel": {n: len(data.get(n, [])) for n in KOLOM}, "kolom": KOLOM,
+        "dengan_nama": False, **manifest, "tabel": {n: len(data.get(n, [])) for n in KOLOM}, "kolom": KOLOM,
     }))
 
 
@@ -209,6 +209,106 @@ def sigmoid(x):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def data_arsip(cbt: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """Arsip CBT lama (analitik:ekspor-arsip): ID sesi/peserta digeser, bank soal sama dengan CBT (+ satu ujian lama),
+    tanpa hasil/permohonan/wawancara/asesor."""
+    rng = np.random.default_rng(3)
+    d: dict[str, list[dict]] = {n: [] for n in KOLOM}
+    d["skema"] = [{"skema_id": 1, "kode": "clsr-lama", "kode_skema": None, "judul": "Judul lama"}]
+    d["ujian"] = [{**cbt["ujian"][0], "judul": "HSE PG (judul lama)", "versi_paket": "lama"},
+                  {"ujian_id": 7, "kode": "exms-lama", "judul": "PG lama dihapus", "tipe": "Pilihan Ganda", "skema_id": 1,
+                   "durasi_menit": 100, "versi_paket": "lama", "acak_soal": 1, "acak_opsi": 0}]
+    d["soal_pg"] = list(cbt["soal_pg"]) + [{"soal_id": 505, "ujian_id": 7, "nomor": 1, "jumlah_opsi": 4, "kunci": 2, "cuplikan": "Lama"}]
+    d["soal_esai"] = list(cbt["soal_esai"])
+    d["sesi"] = [{**cbt["sesi"][0], "sesi_id": 1000012, "judul": "Sesi lama", "mulai": "2025-01-30 08:40:00",
+                  "selesai": "2025-01-30 16:00:00", "ada_wawancara": 0, "verifikasi_tuk": 0, "dilacak": 0, "jumlah_peserta": 10,
+                  "bobot_tulis": None, "proporsi_pg": None, "bobot_wawancara": None, "nilai_lulus": None}]
+    sidik_peserta_1 = cbt["jawaban_esai"][0]["sidik"]
+    for i in range(1, 11):
+        pid = 1_000_000 + i
+        d["peserta"].append({"peserta_id": pid, "no_peserta": f"HSE.2.2025.{i:05d}", "skema_id": 1, "institusi": "Univ",
+                             "jenis_kelamin": "L" if i % 2 else "P", "aktif": 1})
+        d["peserta_sesi"].append({"sesi_id": 1000012, "peserta_id": pid})
+        benar_total = 0
+        for s in cbt["soal_pg"]:
+            benar = rng.random() < 0.6
+            benar_total += benar
+            d["jawaban_pg"].append({"sesi_id": 1000012, "ujian_id": 10, "soal_id": s["soal_id"], "peserta_id": pid,
+                                    "pilihan": s["kunci"] if benar else (s["kunci"] % 4) + 1, "benar": int(benar), "ragu": 0})
+        mulai = pd.Timestamp("2025-01-30 09:00:00")
+        d["nilai_ujian"].append({"sesi_id": 1000012, "ujian_id": 10, "peserta_id": pid, "mulai": mulai,
+                                 "selesai": mulai + pd.Timedelta(minutes=60 + i), "nilai": benar_total * 5, "jumlah_benar": benar_total})
+        # peserta arsip 1 menulis esai yang sama dengan peserta CBT 1 → pasangan lintas sistem
+        d["jawaban_esai"].append({"sesi_id": 1000012, "ujian_id": 11, "soal_id": 200, "peserta_id": pid, "jumlah_kata": 60,
+                                  "sidik": sidik_peserta_1 if i == 1 else sidik_acak(rng), "ragu": 0})
+    return d
+
+
+class ArsipTest(unittest.TestCase):
+    """--arsip: ekspor CBT Edukia lama ikut ke Psikometri PG & Integritas saja."""
+
+    def siapkan(self, tmp: Path, arsip_data=None, **manifest_arsip):
+        cbt = data_sintetis()
+        (tmp / "ekspor").mkdir()
+        (tmp / "arsip").mkdir()
+        tulis_ekspor(tmp / "ekspor", cbt)
+        tulis_ekspor(tmp / "arsip", arsip_data(cbt) if arsip_data else data_arsip(cbt), dibuat="2026-12-11 10:00:00",
+                     **({"jenis": "arsip"} | manifest_arsip))
+        return Ekspor(tmp / "ekspor"), Ekspor(tmp / "arsip")
+
+    def test_arsip_menambah_psikometri_dan_integritas_saja(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            eks, arsip = self.siapkan(Path(tmp))
+            tanpa, _ = olah(eks)
+            mart, snap = olah(eks, [arsip])
+
+            ujian = mart["mart_ujian_pg"].set_index("ujian_id")
+            self.assertEqual(ujian.loc[10, "n_peserta"], 130)
+            self.assertEqual(ujian.loc[10, "ujian"], "HSE PG")             # dimensi versi CBT
+            self.assertEqual(ujian.loc[10, "jumlah_sesi"], 4)
+
+            # Modul tanpa arsip tidak berubah: operasional, asesor, prediksi, durasi.
+            for nama in ["fakta_hasil", "mart_waktu_proses", "mart_asesor", "mart_resertifikasi", "mart_durasi_metode"]:
+                pd.testing.assert_frame_equal(tanpa[nama], mart[nama], obj=nama)
+            self.assertEqual(len(snap["snap_hasil"]), 120)
+
+            waktu = mart["mart_waktu_ujian"]
+            self.assertEqual(waktu.groupby("sumber").size().to_dict(), {"Arsip (sistem lama)": 10, "CBT": 240})
+            esai = mart["mart_kemiripan_esai"]
+            lintas = esai[esai["sumber"] == "CBT + arsip"]
+            self.assertEqual(len(lintas), 2)                                # peserta CBT 1 & 2 mirip peserta arsip 1
+            self.assertEqual(set(lintas["peserta_b"]) | set(lintas["peserta_a"]), {1, 2, 1_000_001})
+            self.assertEqual(set(tanpa["mart_waktu_ujian"]["sumber"]), {"CBT"})   # kolom tetap ada tanpa arsip
+
+    def test_id_arsip_bentrok_ditolak(self):
+        def bentrok(cbt):
+            d = data_arsip(cbt)
+            d["sesi"][0]["sesi_id"] = 1
+            return d
+
+        with tempfile.TemporaryDirectory() as tmp:
+            eks, arsip = self.siapkan(Path(tmp), bentrok)
+            with self.assertRaises(EksporTidakValid):
+                olah(eks, [arsip])
+
+    def test_folder_bukan_arsip_ditolak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            eks, _ = self.siapkan(Path(tmp), jenis="cbt")
+            with self.assertRaises(EksporTidakValid):
+                olah(eks, [eks])
+
+    def test_cli_menerima_arsip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            self.siapkan(tmp)
+            kode = main(["jalankan", "--ekspor", str(tmp / "ekspor"), "--arsip", str(tmp / "arsip"),
+                         "--gudang", f"sqlite:///{tmp / 'gudang.db'}"])
+            self.assertEqual(kode, 0)
+            with closing(sqlite3.connect(tmp / "gudang.db")) as con:
+                self.assertEqual(con.execute("SELECT jumlah_arsip FROM _pemuatan").fetchone()[0], 1)
+                self.assertEqual(con.execute("SELECT COUNT(*) FROM mart_waktu_ujian WHERE sumber = 'Arsip (sistem lama)'").fetchone()[0], 10)
 
 
 class KolomDashboardTest(unittest.TestCase):

@@ -96,6 +96,8 @@ services:
     user: "${OLAH_USER:-10001:10001}"
     environment:
       ANALITIK_EKSPOR: /data/ekspor
+      # Arsip CBT Edukia lama (php artisan analitik:ekspor-arsip, disalin sekali) — hanya bila ANALITIK_ARSIP_HOST diisi.
+      ANALITIK_ARSIP: ${ANALITIK_ARSIP_HOST:+/data/arsip}
       GUDANG_URL: postgresql+psycopg2://gudang_tulis:${GUDANG_TULIS_PASSWORD:?}@gudang-db:5432/gudang
       GUDANG_SUPERSET_URI: postgresql+psycopg2://gudang_baca:${GUDANG_BACA_PASSWORD:?}@gudang-db:5432/gudang
       SUPERSET_URL: http://superset:8088
@@ -104,6 +106,8 @@ services:
     volumes:
       # Folder hasil `php artisan analitik:ekspor` di aplikasi CBT (path lengkap). Server berbeda → salin (rsync/scp) dulu.
       - ${ANALITIK_EKSPOR_HOST:?isi ANALITIK_EKSPOR_HOST di .env dengan path folder ekspor CBT}:/data/ekspor:ro
+      # Tanpa arsip: folder kosong di repo (tidak dibaca karena ANALITIK_ARSIP kosong).
+      - ${ANALITIK_ARSIP_HOST:-./deploy/arsip-kosong}:/data/arsip:ro
     depends_on:
       gudang-db: { condition: service_healthy }
 

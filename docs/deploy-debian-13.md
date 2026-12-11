@@ -311,6 +311,24 @@ Situs nginx/Apache tidak perlu diubah: isinya hanya meneruskan ke port Superset.
   `sudo ssh-keygen -t ed25519 -N "" -f /root/.ssh/cbt_ekspor` lalu didaftarkan di `~baca/.ssh/authorized_keys` server
   CBT. Jalankan perintah rsync itu sekali secara manual dengan `sudo` untuk menerima *host key* server CBT.)
 
+## 10a. Arsip CBT Edukia lama (opsional, sekali)
+
+Data sistem CBT lama (Jan 2025 – Apr 2026) masuk ke dashboard *Mutu Soal PG* dan *Integritas* lewat folder arsip yang
+dibuat sekali di komputer yang memegang dump lama (bukan dari database produksi):
+
+1. Di repo CBT: pulihkan dump ke MySQL lokal (`arsip_edukia_1/2/3`), lalu
+   `php artisan analitik:ekspor-arsip 1=arsip_edukia_1 2=arsip_edukia_2 3=arsip_edukia_3 --folder=…/arsip`.
+2. Salin folder itu ke server, mis. `/srv/analitik-arsip`, dapat dibaca `OLAH_USER`:
+   ```bash
+   sudo mkdir -p /srv/analitik-arsip
+   sudo rsync -a --chmod=D750,F640 arsip/ /srv/analitik-arsip/
+   sudo chown -R root:33 /srv/analitik-arsip      # grup sama dengan OLAH_USER (10001:33 = www-data)
+   ```
+3. Isi `ANALITIK_ARSIP_HOST=/srv/analitik-arsip` di `.env`, lalu jalankan `sudo systemctl start analitik-edukia-olah.service`
+   (atau tunggu timer). `deploy.sh status` menampilkan folder arsip yang dipakai.
+
+Mengosongkan `ANALITIK_ARSIP_HOST` mengeluarkan arsip lagi pada pengolahan berikutnya (mart diganti setiap kali).
+
 ## 11. Cadangan
 
 - **`.env`** — simpan salinannya di password manager. Tanpa `SUPERSET_SECRET_KEY` yang sama, metadata Superset tidak
